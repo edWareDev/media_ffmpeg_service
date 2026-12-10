@@ -4,6 +4,18 @@ import { ERROR_CODES } from '../../../utils/error_codes.js';
 import { HTTP_CODES } from '../../../utils/http_error_codes.js';
 import { logUnexpectedError } from '../../../utils/logUnexpectedError.js';
 
+// Error types raised by express.json / express.urlencoded (body-parser) while reading the request body.
+const BODY_PARSER_ERROR_TYPES = new Set([
+    'entity.parse.failed',
+    'entity.too.large',
+    'entity.verify.failed',
+    'encoding.unsupported',
+    'charset.unsupported',
+    'request.aborted',
+    'request.size.invalid',
+    'parameters.too.many'
+]);
+
 export const errorMiddleware = (error, req, res, next) => {
     if (res.headersSent) {
         next(error);
@@ -19,13 +31,14 @@ export const errorMiddleware = (error, req, res, next) => {
         return;
     }
 
-    // Body parser errors (malformed JSON, oversized body, bad charset) are client errors with a 4xx status.
+    // Errors carrying a 4xx status (body-parser, Express param decoding) keep it but never echo their message.
     const clientStatus = error.status || error.statusCode;
-    if (error.expose && clientStatus >= 400 && clientStatus < 500) {
+    if (clientStatus >= 400 && clientStatus < 500) {
+        const isBodyError = BODY_PARSER_ERROR_TYPES.has(error.type);
         fetchResponse(res, {
             statusCode: clientStatus,
-            message: 'Cuerpo de la solicitud inválido.',
-            errorCode: ERROR_CODES.INVALID_REQUEST_BODY
+            message: isBodyError ? 'Cuerpo de la solicitud inválido.' : 'Solicitud inválida.',
+            errorCode: isBodyError ? ERROR_CODES.INVALID_REQUEST_BODY : ERROR_CODES.INVALID_REQUEST
         });
         return;
     }

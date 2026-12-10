@@ -76,6 +76,23 @@ describe('error responses do not leak internal error messages', () => {
         expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST_BODY' });
     });
 
+    it('keeps the status of other client errors without labelling them as body errors', () => {
+        const res = { headersSent: false, status: vi.fn().mockReturnThis(), json: vi.fn() };
+        const notFound = Object.assign(new Error('Failed to decode param \'%E0\''), { status: 400, statusCode: 400, expose: true });
+
+        errorMiddleware(notFound, {}, res, vi.fn());
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith({ ok: false, message: 'Solicitud inválida.', errorCode: 'INVALID_REQUEST' });
+    });
+
+    it('answers a malformed URL parameter with 400 INVALID_REQUEST', async () => {
+        const response = await fetch(`${baseUrl}/jobs/%E0`, { headers: { 'x-api-key': API_KEY } });
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST' });
+    });
+
     it('returns a generic 500 for unexpected errors reaching the error middleware', () => {
         const res = { headersSent: false, status: vi.fn().mockReturnThis(), json: vi.fn() };
 

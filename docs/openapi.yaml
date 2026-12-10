@@ -15,6 +15,8 @@ info:
     Los errores inesperados responden 500 con `errorCode: INTERNAL_ERROR`, sin detalles
     internos (el detalle queda en los logs del servicio). Un body JSON mal formado o demasiado
     grande responde 400 o 413 con `errorCode: INVALID_REQUEST_BODY`.
+    Otros errores del cliente (por ejemplo un parámetro de URL mal codificado) conservan
+    su status 4xx con `errorCode: INVALID_REQUEST`.
 servers:
   - url: /api/v1
     description: Base path del servicio
@@ -1080,6 +1082,7 @@ components:
             - ROUTE_NOT_FOUND
             - UNAUTHORIZED
             - INVALID_REQUEST_BODY
+            - INVALID_REQUEST
             - INTERNAL_ERROR
 
     MediaType:
