@@ -86,6 +86,8 @@ paths:
                   type: string
                   example: conversion
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '201':
           description: Archivo subido correctamente.
           content:
@@ -121,6 +123,8 @@ paths:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Archivos obtenidos correctamente.
           content:
@@ -138,6 +142,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/MediaId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Archivo obtenido correctamente.
           content:
@@ -159,6 +165,8 @@ paths:
             type: boolean
             default: false
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Archivo eliminado correctamente.
           content:
@@ -197,6 +205,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/MediaId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Metadata obtenida correctamente.
           content:
@@ -230,6 +240,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/MediaId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           description: Job de metadata creado correctamente.
           content:
@@ -253,6 +265,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ValidateMediaRequest'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Validación ejecutada correctamente.
           content:
@@ -277,6 +291,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/MediaId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Stream binario del archivo.
           content:
@@ -309,6 +325,8 @@ paths:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Artefactos obtenidos correctamente.
           content:
@@ -328,6 +346,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioTranscode'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -345,6 +365,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioChunk'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -362,6 +384,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioNormalize'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -379,6 +403,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioRemoveSilence'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -396,6 +422,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoExtractAudio'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -413,6 +441,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoTranscode'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -430,6 +460,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoCompress'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -447,6 +479,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoSplit'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -464,6 +498,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoExtractFrames'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -481,6 +517,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoDetectScenes'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -498,6 +536,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoGenerateThumbnails'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -517,6 +557,8 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateJobRequest'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '400':
@@ -557,6 +599,8 @@ paths:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Jobs obtenidos correctamente.
           content:
@@ -574,6 +618,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Job obtenido correctamente.
           content:
@@ -608,6 +654,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Job cancelado correctamente.
           content:
@@ -635,6 +683,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           description: Job reencolado correctamente.
           content:
@@ -658,6 +708,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ArtifactId'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Stream binario del artefacto.
           content:
@@ -678,6 +730,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioTranscode'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -693,6 +747,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioChunk'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -708,6 +764,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioNormalize'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -723,6 +781,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/AudioRemoveSilence'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -738,6 +798,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoExtractAudio'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -753,6 +815,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoTranscode'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -768,6 +832,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoCompress'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -783,6 +849,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoSplit'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -798,6 +866,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoExtractFrames'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -813,6 +883,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoDetectScenes'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -828,6 +900,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/VideoGenerateThumbnails'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '202':
           $ref: '#/components/responses/JobAccepted'
         '404':
@@ -848,6 +922,8 @@ paths:
             type: boolean
             default: false
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Artefacto eliminado correctamente.
           content:
@@ -1030,6 +1106,17 @@ components:
             ok: false
             message: Artefacto no encontrado.
             errorCode: ARTIFACT_NOT_FOUND
+    Unauthorized:
+      description: Falta la API key o no es válida.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            ok: false
+            message: No autorizado.
+            errorCode: UNAUTHORIZED
+
     JobNotFound:
       description: Job no encontrado.
       content:
@@ -1288,6 +1375,13 @@ components:
           example: job_t4BrW8EnC1DKx5Ez
         queueJobId:
           type: string
+        runId:
+          type: string
+          nullable: true
+          description: >-
+            Identifica la ejecución actual del job. Cambia en cada reintento; es `null` en la
+            primera ejecución.
+          example: 3f0c6a52-5d7e-4c7b-9a51-2f7a1c9e8b40
         mediaId:
           type: string
         sourceType:
