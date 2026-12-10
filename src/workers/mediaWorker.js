@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import mime from 'mime-types';
 import { Worker } from 'bullmq';
@@ -151,6 +152,9 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
     let downloaded;
 
     try {
+        // Every FFmpeg output of this run lives here, so removing it also drops partial files of a killed process.
+        context.workDir = await fs.mkdtemp(path.join(env.TMP_DIR, `${jobId}-`));
+
         await JobRepositoryImpl.updateActiveById(jobId, {
             status: 'active',
             startedAt: new Date(),
@@ -242,7 +246,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
     } finally {
         stopWatching();
         await removeFileIfExists(downloaded?.path);
-        await Promise.all(outputPaths.map((output) => removeFileIfExists(normalizeOutput(output).path)));
+        if (context.workDir) await fs.rm(context.workDir, { recursive: true, force: true });
     }
 };
 

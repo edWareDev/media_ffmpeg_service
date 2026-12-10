@@ -13,6 +13,7 @@ describe.skipIf(!hasFfmpeg)('ffmpegService cancellation', () => {
     let workDir;
     let inputPath;
     let ffmpegService;
+    const workDir0 = () => workDir;
 
     beforeAll(async () => {
         workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-cancel-'));
@@ -39,6 +40,17 @@ describe.skipIf(!hasFfmpeg)('ffmpegService cancellation', () => {
 
         await expect(running).rejects.toMatchObject({ name: 'AbortError' });
         expect(Date.now() - startedAt).toBeLessThan(5000);
+    });
+
+    it('writes every output inside the job working directory when one is given', async () => {
+        const workDir = fs.mkdtempSync(path.join(workDir0(), 'job-'));
+        const frames = await ffmpegService.extractFrames(inputPath, { mode: 'interval', intervalSeconds: 60, maxFrames: 2, format: 'png' }, { workDir });
+        const thumbnails = await ffmpegService.generateThumbnails(inputPath, { count: 2, width: 160, format: 'png' }, { workDir });
+
+        for (const output of [...frames.map((frame) => frame.path), ...thumbnails]) {
+            expect(path.dirname(output)).toBe(workDir);
+        }
+        expect(fs.readdirSync(workDir0()).filter((file) => file.endsWith('.png'))).toEqual([]);
     });
 
     it('does not start FFmpeg when the signal is already aborted', async () => {

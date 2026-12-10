@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import fs from 'node:fs/promises';
 import { nanoid } from 'nanoid';
 import { env } from '../../../config/env.js';
@@ -29,7 +30,11 @@ const runProcess = (command, args, { signal } = {}) => new Promise((resolve, rej
     });
 });
 
-const outputPath = (extension) => tmpPath(`${nanoid()}.${extension}`);
+// Outputs go to the job working directory when the worker provides one, so it can remove
+// everything FFmpeg wrote (including partial files of a killed run) by deleting that directory.
+const outputDir = (context) => context.workDir || env.TMP_DIR;
+const outputFile = (context, filename) => (context.workDir ? path.join(context.workDir, filename) : tmpPath(filename));
+const outputPath = (context, extension) => outputFile(context, `${nanoid()}.${extension}`);
 
 const extensionFromFormat = (format, fallback) => (format || fallback).replace('.', '');
 
@@ -208,7 +213,7 @@ export const ffmpegService = {
     async transcodeAudio(inputPath, options, context = {}) {
         const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
-        const target = outputPath(outputSettings.format);
+        const target = outputPath(context, outputSettings.format);
         const args = ['-y', '-i', inputPath];
         appendAudioOutputArgs(args, outputSettings, { allowCopy: true });
         args.push(target);
@@ -228,7 +233,7 @@ export const ffmpegService = {
         }
 
         for (let startSecond = 0, index = 0; startSecond < duration; startSecond += stepSeconds, index += 1) {
-            const target = tmpPath(`${nanoid()}-${String(index).padStart(3, '0')}.${outputSettings.format}`);
+            const target = outputFile(context, `${nanoid()}-${String(index).padStart(3, '0')}.${outputSettings.format}`);
             const args = [
                 '-y',
                 '-ss',
@@ -261,7 +266,7 @@ export const ffmpegService = {
     async normalizeAudio(inputPath, options, context = {}) {
         const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
-        const target = outputPath(outputSettings.format);
+        const target = outputPath(context, outputSettings.format);
         const args = [
             '-y',
             '-i',
@@ -278,7 +283,7 @@ export const ffmpegService = {
     async removeSilence(inputPath, options, context = {}) {
         const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
-        const target = outputPath(outputSettings.format);
+        const target = outputPath(context, outputSettings.format);
         const startDuration = options.minSilenceDurationMs / 1000;
         const args = [
             '-y',
@@ -296,7 +301,7 @@ export const ffmpegService = {
     async extractAudioFromVideo(inputPath, options, context = {}) {
         const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options, 'm4a');
-        const target = outputPath(outputSettings.format);
+        const target = outputPath(context, outputSettings.format);
         const args = ['-y', '-i', inputPath, '-vn'];
         appendAudioOutputArgs(args, outputSettings, { allowCopy: true });
         args.push(target);
@@ -306,7 +311,7 @@ export const ffmpegService = {
 
     async transcodeVideo(inputPath, options, context = {}) {
         const container = extensionFromFormat(options.container, 'mp4');
-        const target = outputPath(container);
+        const target = outputPath(context, container);
         const args = ['-y', '-i', inputPath, '-c:v', options.videoCodec || 'libx264', '-c:a', options.audioCodec || 'aac'];
         if (options.crf) args.push('-crf', String(options.crf));
         if (options.preset) args.push('-preset', options.preset);
@@ -317,7 +322,7 @@ export const ffmpegService = {
     },
 
     async compressVideo(inputPath, options, context = {}) {
-        const target = outputPath('mp4');
+        const target = outputPath(context, 'mp4');
         const vf = options.maxWidth && options.maxHeight
             ? `scale='min(${options.maxWidth},iw)':-2`
             : 'scale=iw:ih';
@@ -329,7 +334,7 @@ export const ffmpegService = {
     },
 
     async splitVideo(inputPath, options, context = {}) {
-        const pattern = tmpPath(`${nanoid()}-%03d.mp4`);
+        const pattern = outputFile(context, `${nanoid()}-%03d.mp4`);
         await runProcess(env.FFMPEG_PATH, [
             '-y',
             '-i',
@@ -342,15 +347,16 @@ export const ffmpegService = {
             '1',
             pattern
         ], context);
-        return fs.readdir(env.TMP_DIR).then((files) => files
+        return fs.readdir(outputDir(context)).then((files) => files
             .filter((file) => file.startsWith(pattern.split(/[\\/]/).pop().split('%03d')[0]))
-            .map((file) => tmpPath(file)));
+            .sort()
+            .map((file) => outputFile(context, file)));
     },
 
     async extractFrames(inputPath, options, context = {}) {
         const format = extensionFromFormat(options.format, 'png');
         const prefix = `${nanoid()}-`;
-        const pattern = tmpPath(`${prefix}%03d.${format}`);
+        const pattern = outputFile(context, `${prefix}%03d.${format}`);
         const filters = [frameSelectionFilter(options), options.width && `scale=${options.width}:-2`, 'showinfo'].filter(Boolean);
         const args = ['-y', '-nostats'];
         if (options.mode === 'keyframes') args.push('-skip_frame', 'nokey');
@@ -361,10 +367,10 @@ export const ffmpegService = {
 
         const { stderr } = await runProcess(env.FFMPEG_PATH, args, context);
         const frameInfo = parseShowinfoFrames(stderr);
-        const files = (await fs.readdir(env.TMP_DIR)).filter((file) => file.startsWith(prefix)).sort();
+        const files = (await fs.readdir(outputDir(context))).filter((file) => file.startsWith(prefix)).sort();
 
         return files.map((file, index) => ({
-            path: tmpPath(file),
+            path: outputFile(context, file),
             // Omit unknown values so they do not overwrite the dimensions probed by the worker.
             metadata: Object.fromEntries(Object.entries({
                 format,
@@ -388,7 +394,7 @@ export const ffmpegService = {
             index,
             startSecond: Number(match[1])
         }));
-        const target = outputPath('json');
+        const target = outputPath(context, 'json');
         await fs.writeFile(target, JSON.stringify({ scenes }, null, 2));
         return [target];
     },
@@ -412,9 +418,9 @@ export const ffmpegService = {
             'image2',
             '-c:v',
             imageEncoderByFormat[format],
-            tmpPath(`${prefix}%03d.${format}`)
+            outputFile(context, `${prefix}%03d.${format}`)
         ], context);
-        const files = (await fs.readdir(env.TMP_DIR)).filter((file) => file.startsWith(prefix)).sort();
-        return files.map((file) => tmpPath(file));
+        const files = (await fs.readdir(outputDir(context))).filter((file) => file.startsWith(prefix)).sort();
+        return files.map((file) => outputFile(context, file));
     }
 };

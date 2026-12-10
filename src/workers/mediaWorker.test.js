@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'media-worker-'));
+process.env.TMP_DIR = tmpRoot;
 
 vi.mock('../infrastructure/services/redis.client.js', () => ({ redisConnection: {} }));
 vi.mock('../infrastructure/services/jobQueueService.js', () => ({ mediaQueueName: 'media-processing' }));
@@ -36,11 +42,16 @@ const queueJob = {
     data: { jobId: 'job_1', mediaId: 'med_1', type: 'video.extractFrames', options: { mode: 'interval' } }
 };
 const pollOptions = { cancelPollMs: 5 };
+const workDirOf = (mockFn) => mockFn.mock.calls[0][2].workDir;
 const statusUpdates = () => JobRepositoryImpl.updateActiveById.mock.calls.map(([, data]) => data.status).filter(Boolean);
 
 // Resolves only when the worker aborts the signal, like a long FFmpeg run being killed.
 const waitForAbort = (signal) => new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+});
+
+afterAll(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
 describe('processMediaJob cancellation', () => {
@@ -71,6 +82,42 @@ describe('processMediaJob cancellation', () => {
         expect(statusUpdates()).not.toContain('failed');
         expect(statusUpdates()).not.toContain('completed');
         expect(ArtifactRepositoryImpl.create).not.toHaveBeenCalled();
+    });
+
+    it('removes the partial files FFmpeg wrote before it was killed', async () => {
+        ffmpegService.extractFrames.mockImplementation(async (inputPath, options, { signal, workDir }) => {
+            fs.writeFileSync(path.join(workDir, 'partial-001.png'), 'partial');
+            fs.writeFileSync(path.join(workDir, 'partial-002.png'), 'partial');
+            jobStatus = 'cancelled';
+            return waitForAbort(signal);
+        });
+
+        const result = await processMediaJob(queueJob, pollOptions);
+        const workDir = workDirOf(ffmpegService.extractFrames);
+
+        expect(result).toEqual({ cancelled: true });
+        expect(path.dirname(workDir)).toBe(tmpRoot);
+        expect(fs.existsSync(workDir)).toBe(false);
+        expect(fs.readdirSync(tmpRoot)).toEqual([]);
+    });
+
+    it('removes the job working directory after a successful or failed run', async () => {
+        ffmpegService.extractFrames.mockImplementationOnce(async (inputPath, options, { workDir }) => {
+            const output = path.join(workDir, 'frame-001.png');
+            fs.writeFileSync(output, 'frame');
+            return [output];
+        });
+        await processMediaJob(queueJob, pollOptions);
+        const completedWorkDir = workDirOf(ffmpegService.extractFrames);
+
+        ffmpegService.extractFrames.mockClear();
+        ffmpegService.extractFrames.mockRejectedValueOnce(new Error('FFMPEG_FAILED'));
+        await expect(processMediaJob(queueJob, pollOptions)).rejects.toThrow('FFMPEG_FAILED');
+        const failedWorkDir = workDirOf(ffmpegService.extractFrames);
+
+        expect(fs.existsSync(completedWorkDir)).toBe(false);
+        expect(fs.existsSync(failedWorkDir)).toBe(false);
+        expect(fs.readdirSync(tmpRoot)).toEqual([]);
     });
 
     it('discards artifacts already saved when the job is cancelled while saving them', async () => {
