@@ -1,6 +1,7 @@
 import path from 'node:path';
 import mime from 'mime-types';
 import { Worker } from 'bullmq';
+import { env } from '../../config/env.js';
 import { mediaQueueName } from '../infrastructure/services/jobQueueService.js';
 import { redisConnection } from '../infrastructure/services/redis.client.js';
 import { storageService } from '../infrastructure/services/gridFsStorageService.js';
@@ -69,7 +70,7 @@ const normalizeOutput = (output) => typeof output === 'string'
     ? { path: output, metadata: {} }
     : { path: output.path, metadata: output.metadata || {} };
 
-const createArtifactFromOutput = async ({ output, mediaId, jobId, type, index, sourceType, sourceId }) => {
+const createArtifactFromOutput = async ({ output, mediaId, jobId, type, index, sourceType, sourceId, context }) => {
     const normalizedOutput = normalizeOutput(output);
     const filename = path.basename(normalizedOutput.path);
     const mimeType = mime.lookup(normalizedOutput.path) || (type === 'scene_detection' ? 'application/json' : 'application/octet-stream');
@@ -87,7 +88,7 @@ const createArtifactFromOutput = async ({ output, mediaId, jobId, type, index, s
     let metadata = {};
     if (type !== 'scene_detection') {
         try {
-            metadata = await ffmpegService.probe(normalizedOutput.path);
+            metadata = await ffmpegService.probe(normalizedOutput.path, context);
         } catch {
             metadata = {};
         }
@@ -115,94 +116,133 @@ const createArtifactFromOutput = async ({ output, mediaId, jobId, type, index, s
     });
 };
 
-export const startMediaWorker = () => new Worker(
-    mediaQueueName,
-    async (queueJob) => {
-        const { jobId, mediaId, sourceType = 'media', sourceId = mediaId, type, options } = queueJob.data;
-        const source = await resolveJobSource({ mediaId, sourceType, sourceId });
+// Polls the persisted job status and aborts the running FFmpeg step once the job is cancelled.
+const watchCancellation = (jobId, controller, intervalMs) => {
+    const timer = setInterval(async () => {
+        try {
+            const job = await JobRepositoryImpl.findById(jobId);
+            if (job?.status === 'cancelled') controller.abort();
+        } catch {
+            // A transient read error must not fail the job; the next tick retries.
+        }
+    }, intervalMs);
+    timer.unref?.();
+    return () => clearInterval(timer);
+};
 
-        await JobRepositoryImpl.updateById(jobId, {
+const discardArtifacts = async (artifacts) => {
+    if (artifacts.length === 0) return;
+    await Promise.all(artifacts.map((artifact) => storageService.deleteFile(artifact.storage.fileId)));
+    await ArtifactRepositoryImpl.softDeleteManyByIds(artifacts.map((artifact) => artifact.artifactId));
+};
+
+export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_POLL_MS } = {}) => {
+    const { jobId, mediaId, sourceType = 'media', sourceId = mediaId, type, options } = queueJob.data;
+
+    const persistedJob = await JobRepositoryImpl.findById(jobId);
+    if (persistedJob?.status === 'cancelled') return { cancelled: true };
+
+    const source = await resolveJobSource({ mediaId, sourceType, sourceId });
+    const controller = new AbortController();
+    const context = { signal: controller.signal };
+    const stopWatching = watchCancellation(jobId, controller, cancelPollMs);
+    const outputPaths = [];
+    const artifacts = [];
+    let downloaded;
+
+    try {
+        await JobRepositoryImpl.updateActiveById(jobId, {
             status: 'active',
             startedAt: new Date(),
             progress: 5,
             currentStep: 'downloading_source'
         });
 
-        const downloaded = await storageService.downloadToLocalFile(source.sourceFileId, source.sourceFilename);
+        downloaded = await storageService.downloadToLocalFile(source.sourceFileId, source.sourceFilename);
         if (downloaded.error) throw new Error(downloaded.error);
+        controller.signal.throwIfAborted();
 
-        const outputPaths = [];
-
-        try {
-            await JobRepositoryImpl.updateById(jobId, { progress: 15, currentStep: 'probing_source' });
-            const sourceMetadata = await ffmpegService.probe(downloaded.path);
-            if (source.sourceType === 'media') {
-                await MediaRepositoryImpl.updateById(mediaId, {
+        await JobRepositoryImpl.updateActiveById(jobId, { progress: 15, currentStep: 'probing_source' });
+        const sourceMetadata = await ffmpegService.probe(downloaded.path, context);
+        if (source.sourceType === 'media') {
+            await MediaRepositoryImpl.updateById(mediaId, {
                 mediaType: sourceMetadata.mediaType,
                 metadata: sourceMetadata
-                });
-            }
+            });
+        }
 
-            if (type === 'media.extractMetadata') {
-                await JobRepositoryImpl.updateById(jobId, {
-                    status: 'completed',
-                    progress: 100,
-                    currentStep: 'completed',
-                    completedAt: new Date(),
-                    result: {
-                        metadataUpdated: true
-                    }
-                });
-                return { metadataUpdated: true };
-            }
-
-            await JobRepositoryImpl.updateById(jobId, { progress: 20, currentStep: 'processing_ffmpeg' });
-            const processor = processors[type];
-            const generated = await processor(downloaded.path, options);
-            outputPaths.push(...generated);
-
-            await JobRepositoryImpl.updateById(jobId, { progress: 75, currentStep: 'saving_artifacts' });
-            const artifactType = artifactTypeByJobType[type];
-            const artifacts = [];
-            for (const [index, output] of outputPaths.entries()) {
-                artifacts.push(await createArtifactFromOutput({
-                    output,
-                    mediaId,
-                    jobId,
-                    type: artifactType,
-                    index,
-                    sourceType: source.sourceType,
-                    sourceId: source.sourceId
-                }));
-            }
-
-            await JobRepositoryImpl.updateById(jobId, {
+        if (type === 'media.extractMetadata') {
+            await JobRepositoryImpl.updateActiveById(jobId, {
                 status: 'completed',
                 progress: 100,
                 currentStep: 'completed',
                 completedAt: new Date(),
                 result: {
-                    artifactCount: artifacts.length,
-                    artifactType
+                    metadataUpdated: true
                 }
             });
-
-            return { artifactCount: artifacts.length };
-        } catch (error) {
-            await JobRepositoryImpl.updateById(jobId, {
-                status: 'failed',
-                failedAt: new Date(),
-                currentStep: 'failed',
-                error: {
-                    message: 'No se pudo procesar el archivo.',
-                    code: error.message
-                }
-            });
-            throw error;
-        } finally {
-            await removeFileIfExists(downloaded.path);
-            await Promise.all(outputPaths.map((output) => removeFileIfExists(normalizeOutput(output).path)));
+            return { metadataUpdated: true };
         }
-    },
+
+        await JobRepositoryImpl.updateActiveById(jobId, { progress: 20, currentStep: 'processing_ffmpeg' });
+        const processor = processors[type];
+        const generated = await processor(downloaded.path, options, context);
+        outputPaths.push(...generated);
+
+        await JobRepositoryImpl.updateActiveById(jobId, { progress: 75, currentStep: 'saving_artifacts' });
+        const artifactType = artifactTypeByJobType[type];
+        for (const [index, output] of outputPaths.entries()) {
+            controller.signal.throwIfAborted();
+            artifacts.push(await createArtifactFromOutput({
+                output,
+                mediaId,
+                jobId,
+                type: artifactType,
+                index,
+                sourceType: source.sourceType,
+                sourceId: source.sourceId,
+                context
+            }));
+        }
+        controller.signal.throwIfAborted();
+
+        await JobRepositoryImpl.updateActiveById(jobId, {
+            status: 'completed',
+            progress: 100,
+            currentStep: 'completed',
+            completedAt: new Date(),
+            result: {
+                artifactCount: artifacts.length,
+                artifactType
+            }
+        });
+
+        return { artifactCount: artifacts.length };
+    } catch (error) {
+        if (controller.signal.aborted) {
+            await discardArtifacts(artifacts);
+            return { cancelled: true };
+        }
+
+        await JobRepositoryImpl.updateActiveById(jobId, {
+            status: 'failed',
+            failedAt: new Date(),
+            currentStep: 'failed',
+            error: {
+                message: 'No se pudo procesar el archivo.',
+                code: error.message
+            }
+        });
+        throw error;
+    } finally {
+        stopWatching();
+        await removeFileIfExists(downloaded?.path);
+        await Promise.all(outputPaths.map((output) => removeFileIfExists(normalizeOutput(output).path)));
+    }
+};
+
+export const startMediaWorker = () => new Worker(
+    mediaQueueName,
+    (queueJob) => processMediaJob(queueJob),
     { connection: redisConnection }
 );

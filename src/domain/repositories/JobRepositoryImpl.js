@@ -38,5 +38,10 @@ export const JobRepositoryImpl = {
 
     async updateById(jobId, data) {
         return JobModel.findOneAndUpdate({ jobId }, { $set: data }, { new: true }).lean();
+    },
+
+    // Worker-side updates must never overwrite a cancellation that raced with them.
+    async updateActiveById(jobId, data) {
+        return JobModel.findOneAndUpdate({ jobId, status: { $ne: 'cancelled' } }, { $set: data }, { new: true }).lean();
     }
 };

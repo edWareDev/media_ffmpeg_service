@@ -587,7 +587,11 @@ paths:
   /jobs/{jobId}/cancel:
     post:
       tags: [Jobs]
-      summary: Cancela un job en cola.
+      summary: Cancela un job en cola o en proceso.
+      description: >-
+        Marca el job como `cancelled`. Si está en cola, se elimina de la cola. Si ya se está
+        procesando, el worker detecta la cancelación en hasta `JOB_CANCEL_POLL_MS` milisegundos
+        (2000 por defecto), detiene FFmpeg y descarta los artefactos parciales de ese job.
       operationId: cancelJob
       parameters:
         - $ref: '#/components/parameters/JobId'

@@ -4,8 +4,9 @@ import { nanoid } from 'nanoid';
 import { env } from '../../../config/env.js';
 import { tmpPath } from '../../utils/fileSystem.js';
 
-const runProcess = (command, args) => new Promise((resolve, reject) => {
-    const child = spawn(command, args, { windowsHide: true });
+// Aborting `signal` kills the child with SIGKILL so cancelled jobs release CPU immediately.
+const runProcess = (command, args, { signal } = {}) => new Promise((resolve, reject) => {
+    const child = spawn(command, args, { windowsHide: true, signal, killSignal: 'SIGKILL' });
     let stderr = '';
     let stdout = '';
 
@@ -137,7 +138,7 @@ const appendAudioOutputArgs = (args, outputSettings, { allowCopy = false } = {})
     if (outputSettings.sampleRate) args.push('-ar', String(outputSettings.sampleRate));
 };
 
-const probeInput = async (inputPath) => {
+const probeInput = async (inputPath, context = {}) => {
     const { stdout } = await runProcess(env.FFPROBE_PATH, [
         '-v',
         'error',
@@ -146,7 +147,7 @@ const probeInput = async (inputPath) => {
         '-show_format',
         '-show_streams',
         inputPath
-    ]);
+    ], context);
 
     const data = JSON.parse(stdout);
     const videoStream = data.streams?.find((stream) => stream.codec_type === 'video');
@@ -200,23 +201,23 @@ const parseShowinfoFrames = (stderr) => stderr
     }));
 
 export const ffmpegService = {
-    async probe(inputPath) {
-        return probeInput(inputPath);
+    async probe(inputPath, context = {}) {
+        return probeInput(inputPath, context);
     },
 
-    async transcodeAudio(inputPath, options) {
-        const sourceMetadata = await probeInput(inputPath);
+    async transcodeAudio(inputPath, options, context = {}) {
+        const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
         const target = outputPath(outputSettings.format);
         const args = ['-y', '-i', inputPath];
         appendAudioOutputArgs(args, outputSettings, { allowCopy: true });
         args.push(target);
-        await runProcess(env.FFMPEG_PATH, args);
+        await runProcess(env.FFMPEG_PATH, args, context);
         return [target];
     },
 
-    async chunkAudio(inputPath, options) {
-        const sourceMetadata = await probeInput(inputPath);
+    async chunkAudio(inputPath, options, context = {}) {
+        const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
         const duration = sourceMetadata.durationSeconds;
         const stepSeconds = options.chunkDurationSeconds - options.overlapSeconds;
@@ -242,7 +243,7 @@ export const ffmpegService = {
             appendAudioOutputArgs(args, outputSettings, { allowCopy: true });
             args.push(target);
 
-            await runProcess(env.FFMPEG_PATH, args);
+            await runProcess(env.FFMPEG_PATH, args, context);
             outputPaths.push({
                 path: target,
                 metadata: {
@@ -257,8 +258,8 @@ export const ffmpegService = {
         return outputPaths;
     },
 
-    async normalizeAudio(inputPath, options) {
-        const sourceMetadata = await probeInput(inputPath);
+    async normalizeAudio(inputPath, options, context = {}) {
+        const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
         const target = outputPath(outputSettings.format);
         const args = [
@@ -270,12 +271,12 @@ export const ffmpegService = {
         ];
         appendAudioOutputArgs(args, outputSettings);
         args.push(target);
-        await runProcess(env.FFMPEG_PATH, args);
+        await runProcess(env.FFMPEG_PATH, args, context);
         return [target];
     },
 
-    async removeSilence(inputPath, options) {
-        const sourceMetadata = await probeInput(inputPath);
+    async removeSilence(inputPath, options, context = {}) {
+        const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options);
         const target = outputPath(outputSettings.format);
         const startDuration = options.minSilenceDurationMs / 1000;
@@ -288,22 +289,22 @@ export const ffmpegService = {
         ];
         appendAudioOutputArgs(args, outputSettings);
         args.push(target);
-        await runProcess(env.FFMPEG_PATH, args);
+        await runProcess(env.FFMPEG_PATH, args, context);
         return [target];
     },
 
-    async extractAudioFromVideo(inputPath, options) {
-        const sourceMetadata = await probeInput(inputPath);
+    async extractAudioFromVideo(inputPath, options, context = {}) {
+        const sourceMetadata = await probeInput(inputPath, context);
         const outputSettings = resolveAudioOutputSettings(sourceMetadata, options, 'm4a');
         const target = outputPath(outputSettings.format);
         const args = ['-y', '-i', inputPath, '-vn'];
         appendAudioOutputArgs(args, outputSettings, { allowCopy: true });
         args.push(target);
-        await runProcess(env.FFMPEG_PATH, args);
+        await runProcess(env.FFMPEG_PATH, args, context);
         return [target];
     },
 
-    async transcodeVideo(inputPath, options) {
+    async transcodeVideo(inputPath, options, context = {}) {
         const container = extensionFromFormat(options.container, 'mp4');
         const target = outputPath(container);
         const args = ['-y', '-i', inputPath, '-c:v', options.videoCodec || 'libx264', '-c:a', options.audioCodec || 'aac'];
@@ -311,11 +312,11 @@ export const ffmpegService = {
         if (options.preset) args.push('-preset', options.preset);
         if (options.fps) args.push('-r', String(options.fps));
         args.push(target);
-        await runProcess(env.FFMPEG_PATH, args);
+        await runProcess(env.FFMPEG_PATH, args, context);
         return [target];
     },
 
-    async compressVideo(inputPath, options) {
+    async compressVideo(inputPath, options, context = {}) {
         const target = outputPath('mp4');
         const vf = options.maxWidth && options.maxHeight
             ? `scale='min(${options.maxWidth},iw)':-2`
@@ -323,11 +324,11 @@ export const ffmpegService = {
         const args = ['-y', '-i', inputPath, '-vf', vf, '-c:v', 'libx264', '-crf', String(options.crf), '-preset', options.preset];
         if (options.audioBitrate) args.push('-b:a', options.audioBitrate);
         args.push(target);
-        await runProcess(env.FFMPEG_PATH, args);
+        await runProcess(env.FFMPEG_PATH, args, context);
         return [target];
     },
 
-    async splitVideo(inputPath, options) {
+    async splitVideo(inputPath, options, context = {}) {
         const pattern = tmpPath(`${nanoid()}-%03d.mp4`);
         await runProcess(env.FFMPEG_PATH, [
             '-y',
@@ -340,13 +341,13 @@ export const ffmpegService = {
             '-reset_timestamps',
             '1',
             pattern
-        ]);
+        ], context);
         return fs.readdir(env.TMP_DIR).then((files) => files
             .filter((file) => file.startsWith(pattern.split(/[\\/]/).pop().split('%03d')[0]))
             .map((file) => tmpPath(file)));
     },
 
-    async extractFrames(inputPath, options) {
+    async extractFrames(inputPath, options, context = {}) {
         const format = extensionFromFormat(options.format, 'png');
         const prefix = `${nanoid()}-`;
         const pattern = tmpPath(`${prefix}%03d.${format}`);
@@ -358,7 +359,7 @@ export const ffmpegService = {
         // image2 writes one still per frame; letting FFmpeg guess from ".webp" selects the animated WebP muxer.
         args.push('-f', 'image2', '-c:v', imageEncoderByFormat[format], pattern);
 
-        const { stderr } = await runProcess(env.FFMPEG_PATH, args);
+        const { stderr } = await runProcess(env.FFMPEG_PATH, args, context);
         const frameInfo = parseShowinfoFrames(stderr);
         const files = (await fs.readdir(env.TMP_DIR)).filter((file) => file.startsWith(prefix)).sort();
 
@@ -373,7 +374,7 @@ export const ffmpegService = {
         }));
     },
 
-    async detectScenes(inputPath, options) {
+    async detectScenes(inputPath, options, context = {}) {
         const { stderr } = await runProcess(env.FFMPEG_PATH, [
             '-i',
             inputPath,
@@ -382,7 +383,7 @@ export const ffmpegService = {
             '-f',
             'null',
             '-'
-        ]);
+        ], context);
         const scenes = [...stderr.matchAll(/pts_time:([0-9.]+)/g)].map((match, index) => ({
             index,
             startSecond: Number(match[1])
@@ -392,7 +393,7 @@ export const ffmpegService = {
         return [target];
     },
 
-    async generateThumbnails(inputPath, options) {
+    async generateThumbnails(inputPath, options, context = {}) {
         const format = extensionFromFormat(options.format, 'webp');
         const prefix = `${nanoid()}-`;
         await runProcess(env.FFMPEG_PATH, [
@@ -412,7 +413,7 @@ export const ffmpegService = {
             '-c:v',
             imageEncoderByFormat[format],
             tmpPath(`${prefix}%03d.${format}`)
-        ]);
+        ], context);
         const files = (await fs.readdir(env.TMP_DIR)).filter((file) => file.startsWith(prefix)).sort();
         return files.map((file) => tmpPath(file));
     }

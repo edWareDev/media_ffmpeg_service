@@ -15,6 +15,7 @@ export const env = {
     REDIS_PORT: numberFromEnv(process.env.REDIS_PORT, 6379),
     REDIS_PASSWORD: process.env.REDIS_PASSWORD || undefined,
     MAX_UPLOAD_MB: numberFromEnv(process.env.MAX_UPLOAD_MB, 1024),
+    JOB_CANCEL_POLL_MS: numberFromEnv(process.env.JOB_CANCEL_POLL_MS, 2000),
     TMP_DIR: path.resolve(process.env.TMP_DIR || 'tmp'),
     PUBLIC_BASE_URL: process.env.PUBLIC_BASE_URL || `http://localhost:${numberFromEnv(process.env.API_PORT, 3000)}`,
     FFMPEG_PATH: process.env.FFMPEG_PATH || ffmpegPath,
