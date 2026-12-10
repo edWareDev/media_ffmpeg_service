@@ -7,6 +7,17 @@ const numberFromEnv = (value, fallback) => {
     return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+const MIN_API_KEY_LENGTH = 32;
+
+// API_KEYS holds comma-separated keys so a new key can be added before the old one is removed.
+export const parseApiKeys = (value) => {
+    const keys = (value || '').split(',').map((key) => key.trim()).filter(Boolean);
+    if (keys.some((key) => key.length < MIN_API_KEY_LENGTH)) {
+        throw new Error(`API_KEYS must contain keys of at least ${MIN_API_KEY_LENGTH} characters.`);
+    }
+    return keys;
+};
+
 export const env = {
     NODE_ENV: process.env.NODE_ENV || 'development',
     API_PORT: numberFromEnv(process.env.API_PORT, 3000),
@@ -15,6 +26,7 @@ export const env = {
     REDIS_PORT: numberFromEnv(process.env.REDIS_PORT, 6379),
     REDIS_PASSWORD: process.env.REDIS_PASSWORD || undefined,
     MAX_UPLOAD_MB: numberFromEnv(process.env.MAX_UPLOAD_MB, 1024),
+    API_KEYS: parseApiKeys(process.env.API_KEYS),
     JOB_CANCEL_POLL_MS: numberFromEnv(process.env.JOB_CANCEL_POLL_MS, 2000),
     TMP_DIR: path.resolve(process.env.TMP_DIR || 'tmp'),
     PUBLIC_BASE_URL: process.env.PUBLIC_BASE_URL || `http://localhost:${numberFromEnv(process.env.API_PORT, 3000)}`,

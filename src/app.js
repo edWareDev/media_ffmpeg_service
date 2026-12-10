@@ -9,6 +9,7 @@ import { videoRouter } from './adapters/routers/videoRouter.js';
 import { jobsRouter } from './adapters/routers/jobsRouter.js';
 import { artifactsRouter } from './adapters/routers/artifactsRouter.js';
 import { healthRouter } from './adapters/routers/healthRouter.js';
+import { apiKeyMiddleware } from './adapters/web/middlewares/apiKeyMiddleware.js';
 import { routeNotFoundMiddleware } from './adapters/web/middlewares/routeNotFoundMiddleware.js';
 import { errorMiddleware } from './adapters/web/middlewares/errorMiddleware.js';
 import { ensureTmpDir } from './utils/fileSystem.js';
@@ -16,10 +17,12 @@ import { ensureTmpDir } from './utils/fileSystem.js';
 export const app = express();
 
 app.use(helmet());
+app.use('/api/v1', healthRouter);
+// Authenticate before parsing bodies or accepting uploads; only the health check stays public.
+app.use('/api/v1', apiKeyMiddleware);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-app.use('/api/v1', healthRouter);
 app.use('/api/v1/media', mediaRouter);
 app.use('/api/v1/audio', audioRouter);
 app.use('/api/v1/video', videoRouter);
@@ -30,6 +33,7 @@ app.use(routeNotFoundMiddleware);
 app.use(errorMiddleware);
 
 const start = async () => {
+    if (env.API_KEYS.length === 0) throw new Error('API_KEYS is required.');
     await ensureTmpDir();
     await connectMongoDB();
     startMediaWorker();

@@ -9,10 +9,15 @@ info:
     API REST para almacenamiento permanente de archivos multimedia y procesamiento
     asíncrono con FFmpeg, MongoDB/GridFS y BullMQ. Todo endpoint que usa FFmpeg
     crea un Job. Todo output generado por FFmpeg se registra como Artifact.
+    Todas las rutas, excepto `/health`, requieren una API key en la cabecera
+    `x-api-key` o como `Authorization: Bearer <key>`; sin una key válida responden
+    401 con `errorCode: UNAUTHORIZED`.
 servers:
   - url: /api/v1
     description: Base path del servicio
-security: []
+security:
+  - ApiKeyHeader: []
+  - BearerApiKey: []
 tags:
   - name: Health
     description: Estado del servicio.
@@ -33,6 +38,7 @@ paths:
       tags: [Health]
       summary: Verifica disponibilidad del servicio.
       operationId: getHealth
+      security: []
       responses:
         '200':
           description: Servicio disponible.
@@ -852,6 +858,15 @@ paths:
           $ref: '#/components/responses/ArtifactNotFound'
 
 components:
+  securitySchemes:
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+    BearerApiKey:
+      type: http
+      scheme: bearer
+      description: La misma API key enviada como token Bearer.
   parameters:
     MediaId:
       name: mediaId

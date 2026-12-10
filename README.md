@@ -12,6 +12,14 @@ API REST para almacenamiento permanente y procesamiento multimedia asíncrono co
 
 Copiar `.env.example` a `.env` y ajustar los valores de entorno.
 
+`API_KEYS` es obligatorio: el servicio no arranca sin al menos una key de 32 caracteres o más. Acepta varias keys separadas por coma para rotarlas sin cortar el servicio (agregar la nueva, actualizar los clientes y después quitar la anterior). Para generar una:
+
+```bash
+openssl rand -hex 32
+```
+
+Todas las rutas, excepto `GET /api/v1/health`, requieren la key en `x-api-key: <key>` o en `Authorization: Bearer <key>`.
+
 ## Comandos
 
 ```bash
