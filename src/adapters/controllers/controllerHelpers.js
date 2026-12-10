@@ -2,6 +2,7 @@ import { CustomError } from '../../utils/CustomError.js';
 import { ERROR_CODES } from '../../utils/error_codes.js';
 import { fetchResponse } from '../../utils/fetchResponse.js';
 import { HTTP_CODES } from '../../utils/http_error_codes.js';
+import { logUnexpectedError } from '../../utils/logUnexpectedError.js';
 
 const statusByError = {
     [ERROR_CODES.MEDIA_NOT_FOUND]: HTTP_CODES._404_NOT_FOUND,
@@ -24,9 +25,10 @@ export const handleControllerError = (res, error) => {
         return fetchResponse(res, { statusCode: httpErrorCode, message, errorCode });
     }
 
+    logUnexpectedError('Error no controlado en un controlador.', error);
     return fetchResponse(res, {
         statusCode: HTTP_CODES._500_INTERNAL_SERVER_ERROR,
         message: 'Error interno del servicio.',
-        errorCode: error.message
+        errorCode: ERROR_CODES.INTERNAL_ERROR
     });
 };

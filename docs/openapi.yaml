@@ -12,6 +12,9 @@ info:
     Todas las rutas, excepto `/health`, requieren una API key en la cabecera
     `x-api-key` o como `Authorization: Bearer <key>`; sin una key válida responden
     401 con `errorCode: UNAUTHORIZED`.
+    Los errores inesperados responden 500 con `errorCode: INTERNAL_ERROR`, sin detalles
+    internos (el detalle queda en los logs del servicio). Un body JSON mal formado o demasiado
+    grande responde 400 o 413 con `errorCode: INVALID_REQUEST_BODY`.
 servers:
   - url: /api/v1
     description: Base path del servicio
@@ -1074,6 +1077,9 @@ components:
             - STORAGE_WRITE_FAILED
             - STORAGE_READ_FAILED
             - ROUTE_NOT_FOUND
+            - UNAUTHORIZED
+            - INVALID_REQUEST_BODY
+            - INTERNAL_ERROR
 
     MediaType:
       type: string
