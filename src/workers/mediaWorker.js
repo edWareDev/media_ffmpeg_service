@@ -137,6 +137,16 @@ const discardArtifacts = async (artifacts) => {
     await ArtifactRepositoryImpl.softDeleteManyByIds(artifacts.map((artifact) => artifact.artifactId));
 };
 
+// Cleanup must not change the job outcome: a leftover directory is logged instead of failing a finished job.
+const removeWorkDir = async (workDir) => {
+    if (!workDir) return;
+    try {
+        await fs.rm(workDir, { recursive: true, force: true });
+    } catch (error) {
+        console.warn(`No se pudo eliminar el directorio temporal ${workDir}: ${error.code || error.message}`);
+    }
+};
+
 export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_POLL_MS } = {}) => {
     const { jobId, mediaId, sourceType = 'media', sourceId = mediaId, type, options } = queueJob.data;
 
@@ -246,7 +256,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
     } finally {
         stopWatching();
         await removeFileIfExists(downloaded?.path);
-        if (context.workDir) await fs.rm(context.workDir, { recursive: true, force: true });
+        await removeWorkDir(context.workDir);
     }
 };
 

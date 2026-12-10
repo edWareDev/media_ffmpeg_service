@@ -11,8 +11,9 @@ const extractApiKey = (req) => {
     const headerKey = req.get('x-api-key');
     if (headerKey) return headerKey;
 
-    const [scheme, token] = (req.get('authorization') || '').split(' ');
-    return scheme?.toLowerCase() === 'bearer' ? token : undefined;
+    // "Bearer <key>" with any whitespace between scheme and key; anything after the key is rejected.
+    const [scheme, token, ...rest] = (req.get('authorization') || '').trim().split(/\s+/);
+    return scheme?.toLowerCase() === 'bearer' && rest.length === 0 ? token : undefined;
 };
 
 export const createApiKeyMiddleware = (apiKeys) => {

@@ -94,6 +94,22 @@ describe('API key authentication', () => {
         expect(status).toBe(401);
     });
 
+    it.each([
+        ['two spaces', `Bearer  ${VALID_KEY}`],
+        ['a tab', `Bearer\t${VALID_KEY}`],
+        ['trailing spaces', `bearer ${VALID_KEY}   `]
+    ])('accepts a Bearer token separated by %s', async (label, authorization) => {
+        const status = await rawRequest(server.address().port, { path: '/api/v1/jobs', headers: { authorization } });
+
+        expect(status).toBe(200);
+    });
+
+    it('rejects a Bearer header with extra tokens after the key', async () => {
+        const response = await fetch(`${baseUrl}/jobs`, { headers: { authorization: `Bearer ${VALID_KEY} extra` } });
+
+        expect(response.status).toBe(401);
+    });
+
     it('rejects a wrong x-api-key even when a valid Bearer token is also sent', async () => {
         const response = await fetch(`${baseUrl}/jobs`, { headers: { 'x-api-key': 'c'.repeat(32), authorization: `Bearer ${VALID_KEY}` } });
 

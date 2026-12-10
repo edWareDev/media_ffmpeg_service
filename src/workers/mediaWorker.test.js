@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,6 +167,39 @@ describe('processMediaJob cancellation', () => {
         expect(result).toEqual({ artifactCount: 2 });
         expect(statusUpdates()).toEqual(['active', 'completed']);
         expect(ArtifactRepositoryImpl.softDeleteManyByIds).not.toHaveBeenCalled();
+    });
+
+    it('keeps a completed job completed when removing its working directory fails', async () => {
+        ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png']);
+        const rmSpy = vi.spyOn(fsPromises, 'rm').mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+            const result = await processMediaJob(queueJob, pollOptions);
+
+            expect(result).toEqual({ artifactCount: 1 });
+            expect(statusUpdates()).toEqual(['active', 'completed']);
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('EBUSY'));
+        } finally {
+            rmSpy.mockRestore();
+            warnSpy.mockRestore();
+            fs.rmSync(workDirOf(ffmpegService.extractFrames), { recursive: true, force: true });
+        }
+    });
+
+    it('keeps the original processing error when removing the working directory also fails', async () => {
+        ffmpegService.extractFrames.mockRejectedValue(new Error('FFMPEG_FAILED'));
+        const rmSpy = vi.spyOn(fsPromises, 'rm').mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+            await expect(processMediaJob(queueJob, pollOptions)).rejects.toThrow('FFMPEG_FAILED');
+            expect(statusUpdates()).toEqual(['active', 'failed']);
+        } finally {
+            rmSpy.mockRestore();
+            warnSpy.mockRestore();
+            fs.rmSync(workDirOf(ffmpegService.extractFrames), { recursive: true, force: true });
+        }
     });
 
     it('marks a job failed when processing fails without a cancellation', async () => {
