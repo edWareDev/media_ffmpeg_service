@@ -5,10 +5,15 @@ import { ArtifactRepositoryImpl } from '../../domain/repositories/ArtifactReposi
 import { ERROR_CODES } from '../../utils/error_codes.js';
 import { validateSchema } from '../../utils/validateSchema.js';
 import { createJobSchema } from '../../adapters/web/validators/jobValidators.js';
+import { jobOptionsSchemaByType } from '../../adapters/web/validators/jobOptionsValidators.js';
 
 export const createJob = async (payload) => {
     const validation = validateSchema(createJobSchema, payload);
     if (validation.error) return { error: validation.error.code, details: validation.error.details };
+
+    const optionsValidation = validateSchema(jobOptionsSchemaByType[validation.data.type], validation.data.options);
+    if (optionsValidation.error) return { error: optionsValidation.error.code, details: optionsValidation.error.details };
+    const options = optionsValidation.data;
 
     let mediaId = validation.data.mediaId;
     let sourceId = validation.data.sourceId;
@@ -27,7 +32,7 @@ export const createJob = async (payload) => {
         mediaId,
         sourceType: validation.data.sourceType,
         sourceId,
-        options: validation.data.options,
+        options,
         status: 'queued',
         progress: 0
     });
@@ -38,7 +43,7 @@ export const createJob = async (payload) => {
         sourceType: validation.data.sourceType,
         sourceId,
         type: validation.data.type,
-        options: validation.data.options
+        options
     });
 
     const updated = await JobRepositoryImpl.updateById(job.jobId, { queueJobId: queueJob.id });
