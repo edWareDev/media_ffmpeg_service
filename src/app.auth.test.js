@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -18,6 +19,17 @@ vi.mock('./domain/repositories/JobRepositoryImpl.js', () => ({
 }));
 
 const { app } = await import('./app.js');
+const { createApiKeyMiddleware } = await import('./adapters/web/middlewares/apiKeyMiddleware.js');
+
+// Raw requests keep paths like "/health/../jobs" exactly as sent, unlike fetch which normalizes them.
+const rawRequest = (port, { method = 'GET', path: requestPath, headers = {}, body }) => new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, method, path: requestPath, headers }, (response) => {
+        response.resume();
+        response.on('end', () => resolve(response.statusCode));
+    });
+    request.on('error', reject);
+    request.end(body);
+});
 
 describe('API key authentication', () => {
     let server;
@@ -59,6 +71,49 @@ describe('API key authentication', () => {
 
         expect(viaHeader.status).toBe(200);
         expect(viaBearer.status).toBe(200);
+    });
+
+    it.each([
+        ['GET', '/API/V1/jobs'],
+        ['GET', '/api/v1/%6aobs'],
+        ['GET', '/api/v1/health/../jobs'],
+        ['POST', '/api/v1/health'],
+        ['OPTIONS', '/api/v1/jobs']
+    ])('rejects %s %s without a key', async (method, requestPath) => {
+        expect(await rawRequest(server.address().port, { method, path: requestPath })).toBe(401);
+    });
+
+    it('rejects malformed JSON without a key instead of parsing it', async () => {
+        const status = await rawRequest(server.address().port, {
+            method: 'POST',
+            path: '/api/v1/jobs',
+            headers: { 'content-type': 'application/json' },
+            body: '{not json'
+        });
+
+        expect(status).toBe(401);
+    });
+
+    it('rejects a wrong x-api-key even when a valid Bearer token is also sent', async () => {
+        const response = await fetch(`${baseUrl}/jobs`, { headers: { 'x-api-key': 'c'.repeat(32), authorization: `Bearer ${VALID_KEY}` } });
+
+        expect(response.status).toBe(401);
+    });
+
+    it('keeps returning 404 for unknown routes once authenticated', async () => {
+        const response = await fetch(`${baseUrl}/unknown`, { headers: { 'x-api-key': VALID_KEY } });
+
+        expect(response.status).toBe(404);
+    });
+
+    it('rejects every request when no keys are configured', () => {
+        const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+        const next = vi.fn();
+
+        createApiKeyMiddleware([])({ get: () => VALID_KEY }, res, next);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(401);
     });
 
     it('rejects an unauthenticated upload before writing it to disk', async () => {
