@@ -662,6 +662,8 @@ Artefacto generado:
 thumbnail
 ```
 
+Cada artefacto es una imagen fija independiente (nunca un WebP animado) y sin duplicados. Se generan hasta `count` miniaturas: un video corto puede devolver menos, porque FFmpeg elige una miniatura representativa por cada bloque de 100 frames.
+
 ## Tipos de artefacto
 
 Los artefactos se consultan con:

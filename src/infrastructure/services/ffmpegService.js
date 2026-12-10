@@ -185,11 +185,13 @@ const frameSelectionFilter = ({ mode, intervalSeconds, sceneThreshold }) => {
     return undefined;
 };
 
-// showinfo logs each emitted frame in output order: "... pts_time:12.4 ... s:1280x720 ...".
+// showinfo logs each emitted frame in output order: "[Parsed_showinfo_2 @ 0x..] n: 0 pts: 0 pts_time:12.4 ... s:1280x720 ...".
+// Anchoring at line start ignores container tags echoed in the input dump, which FFmpeg always indents.
+const showinfoFrameLine = /^\[Parsed_showinfo_\d+ @ [^\]]+\] n:\s*\d+ .*?\bpts_time:(-?[\d.]+(?:e[-+]?\d+)?) .*?\bs:(\d+)x(\d+)/;
+
 const parseShowinfoFrames = (stderr) => stderr
-    .split('\n')
-    .filter((line) => line.includes('Parsed_showinfo'))
-    .map((line) => line.match(/pts_time:(-?[\d.]+(?:e[-+]?\d+)?).*?\bs:(\d+)x(\d+)/))
+    .split(/\r?\n/)
+    .map((line) => line.match(showinfoFrameLine))
     .filter(Boolean)
     .map(([, startSecond, width, height]) => ({
         startSecond: Number(startSecond),
@@ -392,19 +394,26 @@ export const ffmpegService = {
 
     async generateThumbnails(inputPath, options) {
         const format = extensionFromFormat(options.format, 'webp');
-        const pattern = tmpPath(`${nanoid()}-%03d.${format}`);
+        const prefix = `${nanoid()}-`;
         await runProcess(env.FFMPEG_PATH, [
             '-y',
+            '-nostats',
             '-i',
             inputPath,
+            '-an',
             '-vf',
-            `thumbnail,scale=${options.width}:-1`,
+            `thumbnail,scale=${options.width}:-2`,
+            '-fps_mode',
+            'vfr',
             '-frames:v',
             String(options.count),
-            pattern
+            '-f',
+            'image2',
+            '-c:v',
+            imageEncoderByFormat[format],
+            tmpPath(`${prefix}%03d.${format}`)
         ]);
-        return fs.readdir(env.TMP_DIR).then((files) => files
-            .filter((file) => file.startsWith(pattern.split(/[\\/]/).pop().split('%03d')[0]))
-            .map((file) => tmpPath(file)));
+        const files = (await fs.readdir(env.TMP_DIR)).filter((file) => file.startsWith(prefix)).sort();
+        return files.map((file) => tmpPath(file));
     }
 };

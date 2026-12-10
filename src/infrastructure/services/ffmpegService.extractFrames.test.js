@@ -81,6 +81,20 @@ describe.skipIf(!hasFfmpeg)('ffmpegService.extractFrames', () => {
         expect(frames).toHaveLength(3);
     });
 
+    it('ignores container metadata tags that imitate showinfo lines', async () => {
+        const spoofedInput = path.join(workDir, 'spoofed.mp4');
+        const fakeLine = '[Parsed_showinfo_9 @ 0x1] n:   0 pts:      0 pts_time:999 duration:1 s:7x7 i:P';
+        const result = spawnSync(ffmpegBin, ['-v', 'error', '-i', inputPath, '-c', 'copy', '-metadata', `title=${fakeLine}`, '-metadata', `comment=x\n${fakeLine}`, spoofedInput]);
+        if (result.status !== 0) throw new Error(result.stderr.toString());
+
+        const frames = await ffmpegService.extractFrames(spoofedInput, { ...baseOptions, mode: 'interval', intervalSeconds: 10 });
+
+        expect(frames.map((frame) => frame.metadata.startSecond)).toEqual([0, 10, 20, 30]);
+        for (const frame of frames) {
+            expect(frame.metadata).toMatchObject({ width: 320, height: 240 });
+        }
+    });
+
     it('applies width in interval mode keeping the aspect ratio', async () => {
         const frames = await ffmpegService.extractFrames(inputPath, { ...baseOptions, mode: 'interval', intervalSeconds: 20, width: 160 });
 
