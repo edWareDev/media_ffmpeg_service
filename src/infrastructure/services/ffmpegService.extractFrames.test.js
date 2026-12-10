@@ -64,6 +64,17 @@ describe.skipIf(!hasFfmpeg)('ffmpegService.extractFrames', () => {
         }
     });
 
+    it('keeps the last partial interval when the remainder is shorter than half an interval', async () => {
+        const shortInput = path.join(workDir, 'short.mp4');
+        const result = spawnSync(ffmpegBin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=160x120:r=25:d=7.4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', shortInput]);
+        if (result.status !== 0) throw new Error(result.stderr.toString());
+
+        const frames = await ffmpegService.extractFrames(shortInput, { ...baseOptions, mode: 'interval', intervalSeconds: 3, maxFrames: 500 });
+
+        expect(frames).toHaveLength(Math.ceil(7.4 / 3));
+        expect(frames.map((frame) => frame.metadata.startSecond)).toEqual([0, 3, 6]);
+    });
+
     it('caps interval frames at maxFrames', async () => {
         const frames = await ffmpegService.extractFrames(inputPath, { ...baseOptions, mode: 'interval', intervalSeconds: 5, maxFrames: 3 });
 

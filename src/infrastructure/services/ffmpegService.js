@@ -176,7 +176,8 @@ const imageEncoderByFormat = {
 
 // Selection filters run with -fps_mode vfr so dropped frames are not re-duplicated to keep a constant rate.
 const frameSelectionFilter = ({ mode, intervalSeconds, sceneThreshold }) => {
-    if (mode === 'interval') return `fps=1/${intervalSeconds}`;
+    // eof_action=pass keeps the trailing partial interval, giving ceil(duration / intervalSeconds) frames.
+    if (mode === 'interval') return `fps=1/${intervalSeconds}:eof_action=pass`;
     if (mode === 'scene-change') return `select='eq(n,0)+gt(scene,${sceneThreshold})'`;
     if (mode === 'hybrid') {
         return `select='isnan(prev_selected_t)+gt(scene,${sceneThreshold})+gte(t-prev_selected_t,${intervalSeconds})'`;
@@ -361,13 +362,12 @@ export const ffmpegService = {
 
         return files.map((file, index) => ({
             path: tmpPath(file),
-            metadata: {
+            // Omit unknown values so they do not overwrite the dimensions probed by the worker.
+            metadata: Object.fromEntries(Object.entries({
                 format,
                 index,
-                startSecond: frameInfo[index]?.startSecond,
-                width: frameInfo[index]?.width,
-                height: frameInfo[index]?.height
-            }
+                ...frameInfo[index]
+            }).filter(([, value]) => value !== undefined))
         }));
     },
 
