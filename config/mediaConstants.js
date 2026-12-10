@@ -31,3 +31,6 @@ export const MEDIA_TYPES = ['audio', 'video', 'unknown'];
 
 // Job statuses from which POST /jobs/:jobId/retry may requeue a job.
 export const RETRYABLE_JOB_STATUSES = ['failed', 'cancelled'];
+
+// Job statuses that POST /jobs/:jobId/cancel may move to cancelled.
+export const CANCELLABLE_JOB_STATUSES = ['queued', 'active'];

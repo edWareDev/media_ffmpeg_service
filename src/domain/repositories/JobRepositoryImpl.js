@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { JobModel } from '../../adapters/databases/JobModel.js';
-import { RETRYABLE_JOB_STATUSES } from '../../../config/mediaConstants.js';
+import { CANCELLABLE_JOB_STATUSES, RETRYABLE_JOB_STATUSES } from '../../../config/mediaConstants.js';
 
 export const JobRepositoryImpl = {
     async create(data) {
@@ -47,6 +47,16 @@ export const JobRepositoryImpl = {
         return JobModel.findOneAndUpdate(
             { jobId, runId: runId ?? null, status: { $ne: 'cancelled' } },
             { $set: data },
+            { new: true }
+        ).lean();
+    },
+
+    // Cancels only a job that is still queued or running, so a job that has just completed or
+    // failed keeps its status (and a completed job cannot become retryable and duplicate artifacts).
+    async cancelIfRunning(jobId) {
+        return JobModel.findOneAndUpdate(
+            { jobId, status: { $in: CANCELLABLE_JOB_STATUSES } },
+            { $set: { status: 'cancelled', cancelledAt: new Date(), currentStep: 'cancelled' } },
             { new: true }
         ).lean();
     },

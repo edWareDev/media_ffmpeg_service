@@ -603,6 +603,7 @@ paths:
         Marca el job como `cancelled`. Si está en cola, se elimina de la cola. Si ya se está
         procesando, el worker detecta la cancelación en hasta `JOB_CANCEL_POLL_MS` milisegundos
         (2000 por defecto), detiene FFmpeg y descarta los artefactos parciales de ese job.
+        Solo se pueden cancelar jobs `queued` o `active`; cancelar uno ya `cancelled` no cambia nada.
       operationId: cancelJob
       parameters:
         - $ref: '#/components/parameters/JobId'
@@ -615,6 +616,12 @@ paths:
                 $ref: '#/components/schemas/JobResponse'
         '404':
           $ref: '#/components/responses/JobNotFound'
+        '409':
+          description: El job ya está `completed` o `failed` y no se puede cancelar (`JOB_NOT_CANCELLABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /jobs/{jobId}/retry:
     post:
@@ -1081,6 +1088,7 @@ components:
             - ARTIFACT_HAS_CHILDREN
             - JOB_NOT_FOUND
             - JOB_NOT_RETRYABLE
+            - JOB_NOT_CANCELLABLE
             - PROCESSING_FAILED
             - FFMPEG_FAILED
             - FFPROBE_FAILED
