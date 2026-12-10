@@ -42,10 +42,15 @@ export const cleanStaleTmpEntries = async ({ dir = env.TMP_DIR, maxAgeMs, now = 
     for (const entry of entries) {
         if (entry === TMP_DIR_MARKER) continue;
         const target = path.join(dir, entry);
-        const stats = await fs.lstat(target);
-        if (now - stats.mtimeMs < maxAgeMs) continue;
-        await fs.rm(target, { recursive: true, force: true });
-        removed += 1;
+        try {
+            const stats = await fs.lstat(target);
+            if (now - stats.mtimeMs < maxAgeMs) continue;
+            await fs.rm(target, { recursive: true, force: true });
+            removed += 1;
+        } catch (error) {
+            // Another process may remove an entry between readdir and lstat; that is not a failure.
+            if (error.code !== 'ENOENT') throw error;
+        }
     }
 
     return { owned: true, removed };

@@ -7,6 +7,12 @@ const numberFromEnv = (value, fallback) => {
     return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+// For settings where zero or a negative value would be dangerous (e.g. deleting every temp file).
+export const positiveNumberFromEnv = (value, fallback) => {
+    const parsed = Number(value);
+    return value !== undefined && value !== '' && Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 const MIN_API_KEY_LENGTH = 32;
 
 // API_KEYS holds comma-separated keys so a new key can be added before the old one is removed.
@@ -29,7 +35,7 @@ export const env = {
     API_KEYS: parseApiKeys(process.env.API_KEYS),
     JOB_CANCEL_POLL_MS: numberFromEnv(process.env.JOB_CANCEL_POLL_MS, 2000),
     TMP_DIR: path.resolve(process.env.TMP_DIR || 'tmp'),
-    TMP_CLEANUP_MAX_AGE_HOURS: numberFromEnv(process.env.TMP_CLEANUP_MAX_AGE_HOURS, 6),
+    TMP_CLEANUP_MAX_AGE_HOURS: positiveNumberFromEnv(process.env.TMP_CLEANUP_MAX_AGE_HOURS, 6),
     PUBLIC_BASE_URL: process.env.PUBLIC_BASE_URL || `http://localhost:${numberFromEnv(process.env.API_PORT, 3000)}`,
     FFMPEG_PATH: process.env.FFMPEG_PATH || ffmpegPath,
     FFPROBE_PATH: process.env.FFPROBE_PATH || ffprobeStatic.path

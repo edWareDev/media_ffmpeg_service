@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseApiKeys } from './env.js';
+import { parseApiKeys, positiveNumberFromEnv } from './env.js';
 
 describe('parseApiKeys', () => {
     it('splits a comma-separated list and trims each key', () => {
@@ -13,5 +13,15 @@ describe('parseApiKeys', () => {
 
     it('rejects keys shorter than 32 characters', () => {
         expect(() => parseApiKeys('short-key')).toThrow('API_KEYS');
+    });
+});
+
+describe('positiveNumberFromEnv', () => {
+    it.each([[undefined], [''], ['0'], ['-3'], ['abc']])('falls back to the default for %j', (value) => {
+        expect(positiveNumberFromEnv(value, 6)).toBe(6);
+    });
+
+    it('keeps a positive value', () => {
+        expect(positiveNumberFromEnv('12', 6)).toBe(12);
     });
 });

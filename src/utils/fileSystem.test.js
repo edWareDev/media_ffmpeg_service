@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanStaleTmpEntries, TMP_DIR_MARKER } from './fileSystem.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -45,6 +45,26 @@ describe('cleanStaleTmpEntries', () => {
 
         expect(result).toEqual({ owned: true, removed: 2 });
         expect(fs.readdirSync(dir).sort()).toEqual([TMP_DIR_MARKER, 'recent-upload'].sort());
+    });
+
+    it('skips entries that disappear while cleaning instead of failing', async () => {
+        fs.writeFileSync(path.join(dir, TMP_DIR_MARKER), '');
+        touch(path.join(dir, 'vanishing'), 7 * HOUR_MS);
+        touch(path.join(dir, 'stale'), 7 * HOUR_MS);
+        const realLstat = fs.promises.lstat;
+        const lstatSpy = vi.spyOn(fs.promises, 'lstat').mockImplementation(async (target) => {
+            if (target.endsWith('vanishing')) fs.rmSync(target);
+            return realLstat(target);
+        });
+
+        try {
+            const result = await cleanStaleTmpEntries({ dir, maxAgeMs: HOUR_MS });
+
+            expect(result).toEqual({ owned: true, removed: 1 });
+            expect(fs.readdirSync(dir)).toEqual([TMP_DIR_MARKER]);
+        } finally {
+            lstatSpy.mockRestore();
+        }
     });
 
     it('never deletes anything from a non-empty directory it does not own', async () => {
