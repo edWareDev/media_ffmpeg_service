@@ -206,7 +206,8 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
         }
         controller.signal.throwIfAborted();
 
-        await JobRepositoryImpl.updateActiveById(jobId, {
+        // A null result means the job was cancelled after the last poll: undo this run's artifacts.
+        const completed = await JobRepositoryImpl.updateActiveById(jobId, {
             status: 'completed',
             progress: 100,
             currentStep: 'completed',
@@ -216,6 +217,10 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
                 artifactType
             }
         });
+        if (!completed) {
+            await discardArtifacts(artifacts);
+            return { cancelled: true };
+        }
 
         return { artifactCount: artifacts.length };
     } catch (error) {

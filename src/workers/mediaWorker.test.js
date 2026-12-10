@@ -90,6 +90,17 @@ describe('processMediaJob cancellation', () => {
         expect(statusUpdates()).not.toContain('completed');
     });
 
+    it('discards saved artifacts when the cancellation lands between the last poll and the completion write', async () => {
+        ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png', '/nonexistent/b.png']);
+        JobRepositoryImpl.updateActiveById.mockImplementation(async (jobId, data) => (data.status === 'completed' ? null : { jobId, ...data }));
+
+        const result = await processMediaJob(queueJob, { cancelPollMs: 60000 });
+
+        expect(result).toEqual({ cancelled: true });
+        expect(ArtifactRepositoryImpl.softDeleteManyByIds).toHaveBeenCalledWith(['art_0', 'art_1']);
+        expect(storageService.deleteFile).toHaveBeenCalledTimes(2);
+    });
+
     it('does not download or process a job that was cancelled before the worker picked it up', async () => {
         jobStatus = 'cancelled';
 
