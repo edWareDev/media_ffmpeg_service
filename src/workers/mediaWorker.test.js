@@ -28,6 +28,10 @@ vi.mock('../domain/repositories/MediaRepositoryImpl.js', () => ({
 vi.mock('../domain/repositories/ArtifactRepositoryImpl.js', () => ({
     ArtifactRepositoryImpl: { findById: vi.fn(), create: vi.fn(), softDeleteManyByIds: vi.fn() }
 }));
+vi.mock('../utils/fileSystem.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    getFreeTmpBytes: vi.fn(async () => Number.MAX_SAFE_INTEGER)
+}));
 vi.mock('../domain/repositories/JobRepositoryImpl.js', () => ({
     JobRepositoryImpl: { findById: vi.fn(), updateActiveById: vi.fn() }
 }));
@@ -37,6 +41,7 @@ const { ffmpegService } = await import('../infrastructure/services/ffmpegService
 const { MediaRepositoryImpl } = await import('../domain/repositories/MediaRepositoryImpl.js');
 const { ArtifactRepositoryImpl } = await import('../domain/repositories/ArtifactRepositoryImpl.js');
 const { JobRepositoryImpl } = await import('../domain/repositories/JobRepositoryImpl.js');
+const { getFreeTmpBytes } = await import('../utils/fileSystem.js');
 const { processMediaJob } = await import('./mediaWorker.js');
 
 const queueJob = {
@@ -200,6 +205,27 @@ describe('processMediaJob cancellation', () => {
             warnSpy.mockRestore();
             fs.rmSync(workDirOf(ffmpegService.extractFrames), { recursive: true, force: true });
         }
+    });
+
+    it('fails fast with INSUFFICIENT_TMP_SPACE when the temp volume cannot hold the job', async () => {
+        MediaRepositoryImpl.findById.mockResolvedValue({ mediaId: 'med_1', filename: 'in.mp4', sizeBytes: 1000, storage: { fileId: 'file_src' } });
+        getFreeTmpBytes.mockResolvedValueOnce(2999);
+
+        await expect(processMediaJob(queueJob, pollOptions)).rejects.toThrow('INSUFFICIENT_TMP_SPACE');
+        expect(storageService.downloadToLocalFile).not.toHaveBeenCalled();
+        expect(JobRepositoryImpl.updateActiveById).toHaveBeenLastCalledWith('job_1', expect.objectContaining({
+            status: 'failed',
+            error: expect.objectContaining({ code: 'INSUFFICIENT_TMP_SPACE' })
+        }));
+        expect(fs.readdirSync(tmpRoot)).toEqual([]);
+    });
+
+    it('processes the job when the temp volume has room for it', async () => {
+        MediaRepositoryImpl.findById.mockResolvedValue({ mediaId: 'med_1', filename: 'in.mp4', sizeBytes: 1000, storage: { fileId: 'file_src' } });
+        getFreeTmpBytes.mockResolvedValueOnce(3000);
+        ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png']);
+
+        expect(await processMediaJob(queueJob, pollOptions)).toEqual({ artifactCount: 1 });
     });
 
     it('marks a job failed when processing fails without a cancellation', async () => {

@@ -10,7 +10,8 @@ import { ffmpegService } from '../infrastructure/services/ffmpegService.js';
 import { MediaRepositoryImpl } from '../domain/repositories/MediaRepositoryImpl.js';
 import { ArtifactRepositoryImpl } from '../domain/repositories/ArtifactRepositoryImpl.js';
 import { JobRepositoryImpl } from '../domain/repositories/JobRepositoryImpl.js';
-import { removeFileIfExists } from '../utils/fileSystem.js';
+import { getFreeTmpBytes, removeFileIfExists } from '../utils/fileSystem.js';
+import { ERROR_CODES } from '../utils/error_codes.js';
 
 const artifactTypeByJobType = {
     'audio.transcode': 'audio_transcoded',
@@ -54,6 +55,7 @@ const resolveJobSource = async ({ mediaId, sourceType = 'media', sourceId }) => 
             sourceId,
             sourceFileId: artifact.storage.fileId,
             sourceFilename: artifact.filename,
+            sourceSizeBytes: artifact.sizeBytes,
             sourceArtifact: artifact
         };
     }
@@ -63,7 +65,8 @@ const resolveJobSource = async ({ mediaId, sourceType = 'media', sourceId }) => 
         sourceType: 'media',
         sourceId: sourceId || mediaId,
         sourceFileId: media.storage.fileId,
-        sourceFilename: media.filename
+        sourceFilename: media.filename,
+        sourceSizeBytes: media.sizeBytes
     };
 };
 
@@ -137,6 +140,17 @@ const discardArtifacts = async (artifacts) => {
     await ArtifactRepositoryImpl.softDeleteManyByIds(artifacts.map((artifact) => artifact.artifactId));
 };
 
+// The job keeps the downloaded source plus FFmpeg outputs (a transcode can match the source size)
+// in TMP_DIR; the extra margin leaves room for concurrent uploads.
+const TMP_SPACE_FACTOR = 3;
+
+const assertTmpSpaceFor = async (sourceSizeBytes) => {
+    if (!sourceSizeBytes) return;
+    if (await getFreeTmpBytes() < sourceSizeBytes * TMP_SPACE_FACTOR) {
+        throw new Error(ERROR_CODES.INSUFFICIENT_TMP_SPACE);
+    }
+};
+
 // Cleanup must not change the job outcome: a leftover directory is logged instead of failing a finished job.
 const removeWorkDir = async (workDir) => {
     if (!workDir) return;
@@ -172,6 +186,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
             currentStep: 'downloading_source'
         });
 
+        await assertTmpSpaceFor(source.sourceSizeBytes);
         downloaded = await storageService.downloadToLocalFile(source.sourceFileId, source.sourceFilename);
         if (downloaded.error) throw new Error(downloaded.error);
         controller.signal.throwIfAborted();

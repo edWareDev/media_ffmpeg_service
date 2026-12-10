@@ -4,8 +4,10 @@ services:
     build: .
     expose:
       - ${API_PORT}
-    tmpfs:
-      - /app/tmp:size=1024M
+    # Disk-backed scratch space for uploads and FFmpeg jobs (media files can be several GB).
+    # The service removes stale entries on startup (TMP_CLEANUP_MAX_AGE_HOURS).
+    volumes:
+      - media_tmp:/app/tmp
     env_file:
       - .env
     container_name: mmpeg-api
@@ -35,3 +37,4 @@ services:
 volumes:
   mongo_data:
   redis_data:
+  media_tmp:

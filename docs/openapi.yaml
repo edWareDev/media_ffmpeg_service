@@ -1076,6 +1076,7 @@ components:
             - RATE_LIMITED
             - STORAGE_WRITE_FAILED
             - STORAGE_READ_FAILED
+            - INSUFFICIENT_TMP_SPACE
             - ROUTE_NOT_FOUND
             - UNAUTHORIZED
             - INVALID_REQUEST_BODY

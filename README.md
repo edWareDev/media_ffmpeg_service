@@ -20,6 +20,12 @@ openssl rand -hex 32
 
 Todas las rutas, excepto `GET /api/v1/health`, requieren la key en `x-api-key: <key>` o en `Authorization: Bearer <key>`.
 
+### Directorio temporal
+
+`TMP_DIR` guarda las subidas en curso y los archivos de trabajo de FFmpeg. En Docker es el volumen en disco `media_tmp`. Un job necesita libre unas 3 veces el tamaño del archivo de origen; si no hay espacio, falla de inmediato con `INSUFFICIENT_TMP_SPACE`.
+
+Al arrancar, el servicio borra de `TMP_DIR` lo que tenga más de `TMP_CLEANUP_MAX_AGE_HOURS` horas (6 por defecto), por ejemplo restos de un reinicio forzado. Solo limpia un directorio vacío o marcado como propio (archivo `.media-ffmpeg-service-tmp`); si `TMP_DIR` ya tiene otros archivos, solo muestra un aviso.
+
 ## Comandos
 
 ```bash

@@ -12,7 +12,7 @@ import { healthRouter } from './adapters/routers/healthRouter.js';
 import { apiKeyMiddleware } from './adapters/web/middlewares/apiKeyMiddleware.js';
 import { routeNotFoundMiddleware } from './adapters/web/middlewares/routeNotFoundMiddleware.js';
 import { errorMiddleware } from './adapters/web/middlewares/errorMiddleware.js';
-import { ensureTmpDir } from './utils/fileSystem.js';
+import { cleanStaleTmpEntries, ensureTmpDir } from './utils/fileSystem.js';
 
 export const app = express();
 
@@ -35,6 +35,12 @@ app.use(errorMiddleware);
 const start = async () => {
     if (env.API_KEYS.length === 0) throw new Error('API_KEYS is required.');
     await ensureTmpDir();
+    const cleanup = await cleanStaleTmpEntries({ maxAgeMs: env.TMP_CLEANUP_MAX_AGE_HOURS * 60 * 60 * 1000 });
+    if (!cleanup.owned) {
+        console.warn(`TMP_DIR ${env.TMP_DIR} no está vacío ni marcado como propio: no se limpiarán archivos viejos. Vaciarlo una vez para habilitar la limpieza.`);
+    } else if (cleanup.removed > 0) {
+        console.info(`Se eliminaron ${cleanup.removed} archivos temporales viejos de TMP_DIR.`);
+    }
     await connectMongoDB();
     startMediaWorker();
     app.listen(env.API_PORT, () => {
