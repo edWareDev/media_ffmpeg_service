@@ -32,15 +32,24 @@ app.use('/api/v1/artifacts', artifactsRouter);
 app.use(routeNotFoundMiddleware);
 app.use(errorMiddleware);
 
+// Best-effort housekeeping: a cleanup failure is logged and never blocks startup.
+const cleanTmpDirOnStartup = async () => {
+    try {
+        const cleanup = await cleanStaleTmpEntries({ maxAgeMs: env.TMP_CLEANUP_MAX_AGE_HOURS * 60 * 60 * 1000 });
+        if (!cleanup.owned) {
+            console.warn(`TMP_DIR ${env.TMP_DIR} no está vacío ni marcado como propio: no se limpiarán entradas viejas. Vaciarlo una vez para habilitar la limpieza.`);
+        } else if (cleanup.removed > 0 || cleanup.failed > 0) {
+            console.info(`Limpieza de TMP_DIR: ${cleanup.removed} entradas viejas eliminadas, ${cleanup.failed} no se pudieron eliminar.`);
+        }
+    } catch (error) {
+        console.warn(`No se pudo limpiar TMP_DIR al arrancar: ${error.code || error.message}`);
+    }
+};
+
 const start = async () => {
     if (env.API_KEYS.length === 0) throw new Error('API_KEYS is required.');
     await ensureTmpDir();
-    const cleanup = await cleanStaleTmpEntries({ maxAgeMs: env.TMP_CLEANUP_MAX_AGE_HOURS * 60 * 60 * 1000 });
-    if (!cleanup.owned) {
-        console.warn(`TMP_DIR ${env.TMP_DIR} no está vacío ni marcado como propio: no se limpiarán archivos viejos. Vaciarlo una vez para habilitar la limpieza.`);
-    } else if (cleanup.removed > 0) {
-        console.info(`Se eliminaron ${cleanup.removed} archivos temporales viejos de TMP_DIR.`);
-    }
+    await cleanTmpDirOnStartup();
     await connectMongoDB();
     startMediaWorker();
     app.listen(env.API_PORT, () => {

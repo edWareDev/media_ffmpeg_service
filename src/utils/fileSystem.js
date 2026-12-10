@@ -33,12 +33,13 @@ export const cleanStaleTmpEntries = async ({ dir = env.TMP_DIR, maxAgeMs, now = 
     const entries = await fs.readdir(dir);
 
     if (!entries.includes(TMP_DIR_MARKER)) {
-        if (entries.length > 0) return { owned: false, removed: 0 };
+        if (entries.length > 0) return { owned: false, removed: 0, failed: 0 };
         await fs.writeFile(path.join(dir, TMP_DIR_MARKER), '');
-        return { owned: true, removed: 0 };
+        return { owned: true, removed: 0, failed: 0 };
     }
 
     let removed = 0;
+    let failed = 0;
     for (const entry of entries) {
         if (entry === TMP_DIR_MARKER) continue;
         const target = path.join(dir, entry);
@@ -49,9 +50,12 @@ export const cleanStaleTmpEntries = async ({ dir = env.TMP_DIR, maxAgeMs, now = 
             removed += 1;
         } catch (error) {
             // Another process may remove an entry between readdir and lstat; that is not a failure.
-            if (error.code !== 'ENOENT') throw error;
+            if (error.code === 'ENOENT') continue;
+            // Cleanup is housekeeping: one undeletable entry must not stop the others or the service.
+            failed += 1;
+            console.warn(`No se pudo limpiar ${target}: ${error.code || error.message}`);
         }
     }
 
-    return { owned: true, removed };
+    return { owned: true, removed, failed };
 };

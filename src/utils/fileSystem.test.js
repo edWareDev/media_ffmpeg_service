@@ -31,7 +31,7 @@ describe('cleanStaleTmpEntries', () => {
     it('claims an empty directory by writing the ownership marker', async () => {
         const result = await cleanStaleTmpEntries({ dir, maxAgeMs: HOUR_MS });
 
-        expect(result).toEqual({ owned: true, removed: 0 });
+        expect(result).toEqual({ owned: true, removed: 0, failed: 0 });
         expect(fs.readdirSync(dir)).toEqual([TMP_DIR_MARKER]);
     });
 
@@ -43,7 +43,7 @@ describe('cleanStaleTmpEntries', () => {
 
         const result = await cleanStaleTmpEntries({ dir, maxAgeMs: 6 * HOUR_MS });
 
-        expect(result).toEqual({ owned: true, removed: 2 });
+        expect(result).toEqual({ owned: true, removed: 2, failed: 0 });
         expect(fs.readdirSync(dir).sort()).toEqual([TMP_DIR_MARKER, 'recent-upload'].sort());
     });
 
@@ -60,10 +60,33 @@ describe('cleanStaleTmpEntries', () => {
         try {
             const result = await cleanStaleTmpEntries({ dir, maxAgeMs: HOUR_MS });
 
-            expect(result).toEqual({ owned: true, removed: 1 });
+            expect(result).toEqual({ owned: true, removed: 1, failed: 0 });
             expect(fs.readdirSync(dir)).toEqual([TMP_DIR_MARKER]);
         } finally {
             lstatSpy.mockRestore();
+        }
+    });
+
+    it('keeps cleaning and reports entries it cannot remove instead of failing', async () => {
+        fs.writeFileSync(path.join(dir, TMP_DIR_MARKER), '');
+        touch(path.join(dir, 'locked'), 7 * HOUR_MS);
+        touch(path.join(dir, 'stale'), 7 * HOUR_MS);
+        const realRm = fs.promises.rm;
+        const rmSpy = vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+            if (target.endsWith('locked')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+            return realRm(target, options);
+        });
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+            const result = await cleanStaleTmpEntries({ dir, maxAgeMs: HOUR_MS });
+
+            expect(result).toEqual({ owned: true, removed: 1, failed: 1 });
+            expect(fs.readdirSync(dir).sort()).toEqual([TMP_DIR_MARKER, 'locked'].sort());
+            expect(JSON.stringify(warnSpy.mock.calls)).toContain('EBUSY');
+        } finally {
+            rmSpy.mockRestore();
+            warnSpy.mockRestore();
         }
     });
 
@@ -72,7 +95,7 @@ describe('cleanStaleTmpEntries', () => {
 
         const result = await cleanStaleTmpEntries({ dir, maxAgeMs: HOUR_MS });
 
-        expect(result).toEqual({ owned: false, removed: 0 });
+        expect(result).toEqual({ owned: false, removed: 0, failed: 0 });
         expect(fs.readdirSync(dir)).toEqual(['someone-elses-file']);
     });
 });
