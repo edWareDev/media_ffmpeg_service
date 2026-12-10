@@ -587,6 +587,28 @@ Artefacto generado:
 frame
 ```
 
+Cada artefacto es una imagen fija independiente (nunca un WebP animado), en todos los formatos y modos.
+
+Comportamiento por modo:
+
+| Modo | Frames generados |
+|---|---|
+| `interval` | Uno cada `intervalSeconds` desde el segundo 0: `ceil(duración / intervalSeconds)`, con tope `maxFrames` |
+| `scene-change` | El primer frame y uno por cada cambio de escena que supere `sceneThreshold`, sin duplicados. Puede devolver menos que `maxFrames` |
+| `keyframes` | Solo los keyframes (frames I) del video, con tope `maxFrames` |
+| `hybrid` | Un frame por cambio de escena y, además, uno cuando pasan `intervalSeconds` sin seleccionar ninguno |
+
+`width` escala el frame manteniendo la relación de aspecto en todos los modos.
+
+Metadata de cada artefacto `frame`:
+
+| Campo | Descripción |
+|---|---|
+| `metadata.index` | Posición del frame dentro del job, desde 0 |
+| `metadata.startSecond` | Momento del video (en segundos) al que corresponde el frame |
+| `metadata.width` / `metadata.height` | Dimensiones reales de la imagen generada |
+| `metadata.format` | `png`, `jpeg`, `jpg` o `webp` |
+
 ### Detección de escenas
 
 Endpoint:

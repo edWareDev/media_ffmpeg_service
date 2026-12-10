@@ -25,7 +25,8 @@ const artifactSchema = new mongoose.Schema(
             height: Number,
             startSecond: Number,
             endSecond: Number,
-            sceneCount: Number
+            sceneCount: Number,
+            index: Number
         },
         deletedAt: { type: Date, default: null }
     },

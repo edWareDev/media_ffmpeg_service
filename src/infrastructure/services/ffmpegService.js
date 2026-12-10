@@ -167,6 +167,35 @@ const probeInput = async (inputPath) => {
     };
 };
 
+const imageEncoderByFormat = {
+    png: 'png',
+    jpeg: 'mjpeg',
+    jpg: 'mjpeg',
+    webp: 'libwebp'
+};
+
+// Selection filters run with -fps_mode vfr so dropped frames are not re-duplicated to keep a constant rate.
+const frameSelectionFilter = ({ mode, intervalSeconds, sceneThreshold }) => {
+    if (mode === 'interval') return `fps=1/${intervalSeconds}`;
+    if (mode === 'scene-change') return `select='eq(n,0)+gt(scene,${sceneThreshold})'`;
+    if (mode === 'hybrid') {
+        return `select='isnan(prev_selected_t)+gt(scene,${sceneThreshold})+gte(t-prev_selected_t,${intervalSeconds})'`;
+    }
+    return undefined;
+};
+
+// showinfo logs each emitted frame in output order: "... pts_time:12.4 ... s:1280x720 ...".
+const parseShowinfoFrames = (stderr) => stderr
+    .split('\n')
+    .filter((line) => line.includes('Parsed_showinfo'))
+    .map((line) => line.match(/pts_time:(-?[\d.]+(?:e[-+]?\d+)?).*?\bs:(\d+)x(\d+)/))
+    .filter(Boolean)
+    .map(([, startSecond, width, height]) => ({
+        startSecond: Number(startSecond),
+        width: Number(width),
+        height: Number(height)
+    }));
+
 export const ffmpegService = {
     async probe(inputPath) {
         return probeInput(inputPath);
@@ -316,16 +345,30 @@ export const ffmpegService = {
 
     async extractFrames(inputPath, options) {
         const format = extensionFromFormat(options.format, 'png');
-        const pattern = tmpPath(`${nanoid()}-%03d.${format}`);
-        const args = ['-y', '-i', inputPath];
-        if (options.mode === 'interval') args.push('-vf', `fps=1/${options.intervalSeconds}`);
-        if (options.mode === 'scene-change') args.push('-vf', `select='gt(scene,${options.sceneThreshold})',scale=${options.width || -1}:-1`);
+        const prefix = `${nanoid()}-`;
+        const pattern = tmpPath(`${prefix}%03d.${format}`);
+        const filters = [frameSelectionFilter(options), options.width && `scale=${options.width}:-2`, 'showinfo'].filter(Boolean);
+        const args = ['-y', '-nostats'];
+        if (options.mode === 'keyframes') args.push('-skip_frame', 'nokey');
+        args.push('-i', inputPath, '-an', '-vf', filters.join(','), '-fps_mode', 'vfr');
         if (options.maxFrames) args.push('-frames:v', String(options.maxFrames));
-        args.push(pattern);
-        await runProcess(env.FFMPEG_PATH, args);
-        return fs.readdir(env.TMP_DIR).then((files) => files
-            .filter((file) => file.startsWith(pattern.split(/[\\/]/).pop().split('%03d')[0]))
-            .map((file) => tmpPath(file)));
+        // image2 writes one still per frame; letting FFmpeg guess from ".webp" selects the animated WebP muxer.
+        args.push('-f', 'image2', '-c:v', imageEncoderByFormat[format], pattern);
+
+        const { stderr } = await runProcess(env.FFMPEG_PATH, args);
+        const frameInfo = parseShowinfoFrames(stderr);
+        const files = (await fs.readdir(env.TMP_DIR)).filter((file) => file.startsWith(prefix)).sort();
+
+        return files.map((file, index) => ({
+            path: tmpPath(file),
+            metadata: {
+                format,
+                index,
+                startSecond: frameInfo[index]?.startSecond,
+                width: frameInfo[index]?.width,
+                height: frameInfo[index]?.height
+            }
+        }));
     },
 
     async detectScenes(inputPath, options) {
