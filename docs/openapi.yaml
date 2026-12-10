@@ -620,6 +620,10 @@ paths:
     post:
       tags: [Jobs]
       summary: Reintenta un job.
+      description: |
+        Solo se pueden reintentar jobs `failed` o `cancelled`. El reintento corre como una
+        ejecución nueva: si la anterior seguía activa (por ejemplo, justo después de cancelarla),
+        se detiene y descarta sus artefactos. Para repetir un job `completed`, crear un job nuevo.
       operationId: retryJob
       parameters:
         - $ref: '#/components/parameters/JobId'
@@ -632,6 +636,12 @@ paths:
                 $ref: '#/components/schemas/JobResponse'
         '404':
           $ref: '#/components/responses/JobNotFound'
+        '409':
+          description: El job está `queued`, `active` o `completed` y no se puede reintentar (`JOB_NOT_RETRYABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /artifacts/{artifactId}/download:
     get:
@@ -1070,6 +1080,7 @@ components:
             - ARTIFACT_NOT_FOUND
             - ARTIFACT_HAS_CHILDREN
             - JOB_NOT_FOUND
+            - JOB_NOT_RETRYABLE
             - PROCESSING_FAILED
             - FFMPEG_FAILED
             - FFPROBE_FAILED

@@ -120,12 +120,21 @@ const createArtifactFromOutput = async ({ output, mediaId, jobId, type, index, s
     });
 };
 
-// Polls the persisted job status and aborts the running FFmpeg step once the job is cancelled.
-const watchCancellation = (jobId, controller, intervalMs) => {
+// Why a run stops early: the job was cancelled, or a retry replaced this run with a new one.
+const RUN_STOP = { CANCELLED: 'cancelled', SUPERSEDED: 'superseded' };
+
+const runStopReason = (job, runId) => {
+    if ((job?.runId ?? null) !== runId) return RUN_STOP.SUPERSEDED;
+    if (job?.status === 'cancelled') return RUN_STOP.CANCELLED;
+    return null;
+};
+
+// Polls the persisted job and aborts the running FFmpeg step once the job is cancelled or retried.
+const watchCancellation = (jobId, runId, controller, intervalMs) => {
     const timer = setInterval(async () => {
         try {
-            const job = await JobRepositoryImpl.findById(jobId);
-            if (job?.status === 'cancelled') controller.abort();
+            const reason = runStopReason(await JobRepositoryImpl.findById(jobId), runId);
+            if (reason) controller.abort(reason);
         } catch {
             // A transient read error must not fail the job; the next tick retries.
         }
@@ -138,6 +147,16 @@ const discardArtifacts = async (artifacts) => {
     if (artifacts.length === 0) return;
     await Promise.all(artifacts.map((artifact) => storageService.deleteFile(artifact.storage.fileId)));
     await ArtifactRepositoryImpl.softDeleteManyByIds(artifacts.map((artifact) => artifact.artifactId));
+};
+
+// A failed run must not leave partial artifacts behind (a retry would add its own on top), but
+// failing to discard them must not hide the original processing error.
+const discardArtifactsOfFailedRun = async (jobId, artifacts) => {
+    try {
+        await discardArtifacts(artifacts);
+    } catch (error) {
+        console.warn(`No se pudieron descartar los artefactos parciales del job ${jobId}: ${error.code || error.message}`);
+    }
 };
 
 // The job keeps the downloaded source plus FFmpeg outputs (a transcode can match the source size)
@@ -162,15 +181,21 @@ const removeWorkDir = async (workDir) => {
 };
 
 export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_POLL_MS } = {}) => {
-    const { jobId, mediaId, sourceType = 'media', sourceId = mediaId, type, options } = queueJob.data;
+    const { jobId, runId = null, mediaId, sourceType = 'media', sourceId = mediaId, type, options } = queueJob.data;
 
-    const persistedJob = await JobRepositoryImpl.findById(jobId);
-    if (persistedJob?.status === 'cancelled') return { cancelled: true };
+    const stopReason = runStopReason(await JobRepositoryImpl.findById(jobId), runId);
+    if (stopReason) return { [stopReason]: true };
 
     const source = await resolveJobSource({ mediaId, sourceType, sourceId });
     const controller = new AbortController();
     const context = { signal: controller.signal };
-    const stopWatching = watchCancellation(jobId, controller, cancelPollMs);
+    const stopWatching = watchCancellation(jobId, runId, controller, cancelPollMs);
+    // Every write is scoped to this run, so it is ignored once the job is cancelled or retried.
+    const updateRun = (data) => JobRepositoryImpl.updateActiveById(jobId, data, runId);
+    // Explains a write that matched nothing: the job was cancelled, or a retry replaced this run.
+    const stoppedRunResult = async () => ({
+        [runStopReason(await JobRepositoryImpl.findById(jobId), runId) || RUN_STOP.CANCELLED]: true
+    });
     const outputPaths = [];
     const artifacts = [];
     let downloaded;
@@ -179,7 +204,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
         // Every FFmpeg output of this run lives here, so removing it also drops partial files of a killed process.
         context.workDir = await fs.mkdtemp(path.join(env.TMP_DIR, `${jobId}-`));
 
-        await JobRepositoryImpl.updateActiveById(jobId, {
+        await updateRun({
             status: 'active',
             startedAt: new Date(),
             progress: 5,
@@ -191,7 +216,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
         if (downloaded.error) throw new Error(downloaded.error);
         controller.signal.throwIfAborted();
 
-        await JobRepositoryImpl.updateActiveById(jobId, { progress: 15, currentStep: 'probing_source' });
+        await updateRun({ progress: 15, currentStep: 'probing_source' });
         const sourceMetadata = await ffmpegService.probe(downloaded.path, context);
         if (source.sourceType === 'media') {
             await MediaRepositoryImpl.updateById(mediaId, {
@@ -201,7 +226,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
         }
 
         if (type === 'media.extractMetadata') {
-            await JobRepositoryImpl.updateActiveById(jobId, {
+            await updateRun({
                 status: 'completed',
                 progress: 100,
                 currentStep: 'completed',
@@ -213,12 +238,12 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
             return { metadataUpdated: true };
         }
 
-        await JobRepositoryImpl.updateActiveById(jobId, { progress: 20, currentStep: 'processing_ffmpeg' });
+        await updateRun({ progress: 20, currentStep: 'processing_ffmpeg' });
         const processor = processors[type];
         const generated = await processor(downloaded.path, options, context);
         outputPaths.push(...generated);
 
-        await JobRepositoryImpl.updateActiveById(jobId, { progress: 75, currentStep: 'saving_artifacts' });
+        await updateRun({ progress: 75, currentStep: 'saving_artifacts' });
         const artifactType = artifactTypeByJobType[type];
         for (const [index, output] of outputPaths.entries()) {
             controller.signal.throwIfAborted();
@@ -236,7 +261,7 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
         controller.signal.throwIfAborted();
 
         // A null result means the job was cancelled after the last poll: undo this run's artifacts.
-        const completed = await JobRepositoryImpl.updateActiveById(jobId, {
+        const completed = await updateRun({
             status: 'completed',
             progress: 100,
             currentStep: 'completed',
@@ -248,17 +273,18 @@ export const processMediaJob = async (queueJob, { cancelPollMs = env.JOB_CANCEL_
         });
         if (!completed) {
             await discardArtifacts(artifacts);
-            return { cancelled: true };
+            return stoppedRunResult();
         }
 
         return { artifactCount: artifacts.length };
     } catch (error) {
         if (controller.signal.aborted) {
             await discardArtifacts(artifacts);
-            return { cancelled: true };
+            return { [controller.signal.reason]: true };
         }
 
-        await JobRepositoryImpl.updateActiveById(jobId, {
+        await discardArtifactsOfFailedRun(jobId, artifacts);
+        await updateRun({
             status: 'failed',
             failedAt: new Date(),
             currentStep: 'failed',

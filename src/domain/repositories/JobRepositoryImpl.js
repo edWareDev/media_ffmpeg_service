@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 import { JobModel } from '../../adapters/databases/JobModel.js';
+import { RETRYABLE_JOB_STATUSES } from '../../../config/mediaConstants.js';
 
 export const JobRepositoryImpl = {
     async create(data) {
@@ -40,8 +41,26 @@ export const JobRepositoryImpl = {
         return JobModel.findOneAndUpdate({ jobId }, { $set: data }, { new: true }).lean();
     },
 
-    // Worker-side updates must never overwrite a cancellation that raced with them.
-    async updateActiveById(jobId, data) {
-        return JobModel.findOneAndUpdate({ jobId, status: { $ne: 'cancelled' } }, { $set: data }, { new: true }).lean();
+    // Worker-side updates must never overwrite a cancellation that raced with them, nor write for
+    // a run that a retry already replaced. A null runId also matches jobs created before runs existed.
+    async updateActiveById(jobId, data, runId = null) {
+        return JobModel.findOneAndUpdate(
+            { jobId, runId: runId ?? null, status: { $ne: 'cancelled' } },
+            { $set: data },
+            { new: true }
+        ).lean();
+    },
+
+    // Atomically moves a failed or cancelled job back to the queue under a new run,
+    // so two concurrent retries cannot both enqueue it.
+    async claimForRetry(jobId, runId) {
+        return JobModel.findOneAndUpdate(
+            { jobId, status: { $in: RETRYABLE_JOB_STATUSES } },
+            {
+                $set: { runId, status: 'queued', progress: 0, currentStep: 'queued' },
+                $unset: { error: 1, failedAt: 1, cancelledAt: 1, startedAt: 1, completedAt: 1 }
+            },
+            { new: true }
+        ).lean();
     }
 };

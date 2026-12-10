@@ -8,7 +8,8 @@ vi.mock('../../domain/repositories/JobRepositoryImpl.js', () => ({
     JobRepositoryImpl: {
         create: vi.fn(),
         findById: vi.fn(),
-        updateById: vi.fn()
+        updateById: vi.fn(),
+        claimForRetry: vi.fn()
     }
 }));
 
@@ -95,6 +96,7 @@ describe('retryJob options validation', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         JobRepositoryImpl.updateById.mockImplementation(async (jobId, data) => ({ jobId, ...data }));
+        JobRepositoryImpl.claimForRetry.mockImplementation(async (jobId, runId) => ({ jobId, runId, status: 'queued' }));
         mediaQueue.add.mockResolvedValue({ id: 'q_2' });
     });
 
@@ -102,6 +104,7 @@ describe('retryJob options validation', () => {
         JobRepositoryImpl.findById.mockResolvedValue({
             jobId: 'job_1',
             mediaId: 'med_1',
+            status: 'failed',
             type: 'video.extractFrames',
             options: { mode: 'interval', intervalSeconds: '1,movie=/etc/passwd' }
         });
@@ -116,15 +119,72 @@ describe('retryJob options validation', () => {
         JobRepositoryImpl.findById.mockResolvedValue({
             jobId: 'job_1',
             mediaId: 'med_1',
+            status: 'failed',
             type: 'video.extractFrames',
             options: { mode: 'interval', intervalSeconds: 60 }
         });
 
         const result = await retryJob('job_1');
 
-        expect(result.status).toBe('queued');
+        expect(result).toMatchObject({ jobId: 'job_1', queueJobId: 'q_2' });
         expect(mediaQueue.add).toHaveBeenCalledWith('video.extractFrames', expect.objectContaining({
             options: expect.objectContaining({ mode: 'interval', intervalSeconds: 60 })
         }));
+    });
+});
+
+describe('retryJob allowed states', () => {
+    const storedJob = (status) => ({
+        jobId: 'job_1',
+        mediaId: 'med_1',
+        status,
+        type: 'video.extractFrames',
+        options: { mode: 'interval', intervalSeconds: 60 }
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        JobRepositoryImpl.updateById.mockImplementation(async (jobId, data) => ({ jobId, ...data }));
+        JobRepositoryImpl.claimForRetry.mockImplementation(async (jobId, runId) => ({ jobId, runId, status: 'queued' }));
+        mediaQueue.add.mockResolvedValue({ id: 'q_3' });
+    });
+
+    it.each(['queued', 'active', 'completed'])('rejects a %s job with JOB_NOT_RETRYABLE and does not enqueue it', async (status) => {
+        JobRepositoryImpl.findById.mockResolvedValue(storedJob(status));
+
+        const result = await retryJob('job_1');
+
+        expect(result).toEqual({ error: 'JOB_NOT_RETRYABLE' });
+        expect(JobRepositoryImpl.claimForRetry).not.toHaveBeenCalled();
+        expect(mediaQueue.add).not.toHaveBeenCalled();
+    });
+
+    it.each(['failed', 'cancelled'])('requeues a %s job under a new run id', async (status) => {
+        JobRepositoryImpl.findById.mockResolvedValue(storedJob(status));
+
+        const result = await retryJob('job_1');
+
+        const [, runId] = JobRepositoryImpl.claimForRetry.mock.calls[0];
+        expect(runId).toEqual(expect.any(String));
+        expect(mediaQueue.add).toHaveBeenCalledWith('video.extractFrames', expect.objectContaining({ jobId: 'job_1', runId }));
+        expect(result).toMatchObject({ jobId: 'job_1', queueJobId: 'q_3' });
+    });
+
+    it('rejects the retry when another request claimed the job first', async () => {
+        JobRepositoryImpl.findById.mockResolvedValue(storedJob('failed'));
+        JobRepositoryImpl.claimForRetry.mockResolvedValue(null);
+
+        const result = await retryJob('job_1');
+
+        expect(result).toEqual({ error: 'JOB_NOT_RETRYABLE' });
+        expect(mediaQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('marks the job failed again when it cannot be enqueued, so it stays retryable', async () => {
+        JobRepositoryImpl.findById.mockResolvedValue(storedJob('failed'));
+        mediaQueue.add.mockRejectedValue(new Error('redis down'));
+
+        await expect(retryJob('job_1')).rejects.toThrow('redis down');
+        expect(JobRepositoryImpl.updateById).toHaveBeenCalledWith('job_1', expect.objectContaining({ status: 'failed' }));
     });
 });

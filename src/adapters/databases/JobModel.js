@@ -5,6 +5,8 @@ const jobSchema = new mongoose.Schema(
     {
         jobId: { type: String, required: true, unique: true, index: true },
         queueJobId: { type: String },
+        // Identifies the current execution; a retry replaces it so a previous run can no longer write.
+        runId: { type: String },
         mediaId: { type: String, required: true, index: true },
         sourceType: { type: String, enum: ['media', 'artifact'], default: 'media', index: true },
         sourceId: { type: String, index: true },

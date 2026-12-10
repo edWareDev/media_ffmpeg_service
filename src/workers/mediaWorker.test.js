@@ -216,7 +216,7 @@ describe('processMediaJob cancellation', () => {
         expect(JobRepositoryImpl.updateActiveById).toHaveBeenLastCalledWith('job_1', expect.objectContaining({
             status: 'failed',
             error: expect.objectContaining({ code: 'INSUFFICIENT_TMP_SPACE' })
-        }));
+        }), null);
         expect(fs.readdirSync(tmpRoot)).toEqual([]);
     });
 
@@ -226,6 +226,60 @@ describe('processMediaJob cancellation', () => {
         ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png']);
 
         expect(await processMediaJob(queueJob, pollOptions)).toEqual({ artifactCount: 1 });
+    });
+
+    it('skips a queued run that a retry already replaced', async () => {
+        JobRepositoryImpl.findById.mockResolvedValue({ jobId: 'job_1', status: 'queued', runId: 'run_new' });
+
+        const result = await processMediaJob({ data: { ...queueJob.data, runId: 'run_old' } }, pollOptions);
+
+        expect(result).toEqual({ superseded: true });
+        expect(storageService.downloadToLocalFile).not.toHaveBeenCalled();
+        expect(JobRepositoryImpl.updateActiveById).not.toHaveBeenCalled();
+    });
+
+    it('aborts and discards its artifacts when a retry replaces the run while it is running', async () => {
+        let runId = 'run_old';
+        JobRepositoryImpl.findById.mockImplementation(async () => ({ jobId: 'job_1', status: 'queued', runId }));
+        ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png', '/nonexistent/b.png']);
+        ArtifactRepositoryImpl.create.mockImplementation(async (data) => {
+            if (data.metadata.index === 1) {
+                runId = 'run_new';
+                await new Promise((resolve) => setTimeout(resolve, 30));
+            }
+            return { artifactId: `art_${data.metadata.index}`, storage: { fileId: 'f' }, ...data };
+        });
+
+        const result = await processMediaJob({ data: { ...queueJob.data, runId: 'run_old' } }, pollOptions);
+
+        expect(result).toEqual({ superseded: true });
+        expect(ArtifactRepositoryImpl.softDeleteManyByIds).toHaveBeenCalledWith(['art_0', 'art_1']);
+        expect(statusUpdates()).not.toContain('completed');
+        expect(statusUpdates()).not.toContain('failed');
+    });
+
+    it('scopes every job write to its own run', async () => {
+        JobRepositoryImpl.findById.mockResolvedValue({ jobId: 'job_1', status: 'queued', runId: 'run_1' });
+        ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png']);
+
+        await processMediaJob({ data: { ...queueJob.data, runId: 'run_1' } }, pollOptions);
+
+        expect(JobRepositoryImpl.updateActiveById.mock.calls.length).toBeGreaterThan(0);
+        for (const call of JobRepositoryImpl.updateActiveById.mock.calls) {
+            expect(call[2]).toBe('run_1');
+        }
+    });
+
+    it('discards artifacts saved before a processing failure so a retry does not duplicate them', async () => {
+        ffmpegService.extractFrames.mockResolvedValue(['/nonexistent/a.png', '/nonexistent/b.png']);
+        ArtifactRepositoryImpl.create.mockImplementation(async (data) => {
+            if (data.metadata.index === 1) throw new Error('STORAGE_WRITE_FAILED');
+            return { artifactId: `art_${data.metadata.index}`, storage: { fileId: 'f' }, ...data };
+        });
+
+        await expect(processMediaJob(queueJob, pollOptions)).rejects.toThrow('STORAGE_WRITE_FAILED');
+        expect(ArtifactRepositoryImpl.softDeleteManyByIds).toHaveBeenCalledWith(['art_0']);
+        expect(statusUpdates()).toContain('failed');
     });
 
     it('marks a job failed when processing fails without a cancellation', async () => {
