@@ -9,6 +9,7 @@ vi.mock('../../domain/repositories/JobRepositoryImpl.js', () => ({
         create: vi.fn(),
         findById: vi.fn(),
         updateById: vi.fn(),
+        updateActiveById: vi.fn(),
         claimForRetry: vi.fn()
     }
 }));
@@ -185,6 +186,18 @@ describe('retryJob allowed states', () => {
         mediaQueue.add.mockRejectedValue(new Error('redis down'));
 
         await expect(retryJob('job_1')).rejects.toThrow('redis down');
-        expect(JobRepositoryImpl.updateById).toHaveBeenCalledWith('job_1', expect.objectContaining({ status: 'failed' }));
+        const [, runId] = JobRepositoryImpl.claimForRetry.mock.calls[0];
+        expect(JobRepositoryImpl.updateActiveById).toHaveBeenCalledWith('job_1', expect.objectContaining({ status: 'failed' }), runId);
+        expect(JobRepositoryImpl.updateById).not.toHaveBeenCalled();
+    });
+
+    it('keeps the enqueue error when marking the job failed also fails', async () => {
+        JobRepositoryImpl.findById.mockResolvedValue(storedJob('failed'));
+        mediaQueue.add.mockRejectedValue(new Error('redis down'));
+        JobRepositoryImpl.updateActiveById.mockRejectedValue(new Error('mongo down'));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await expect(retryJob('job_1')).rejects.toThrow('redis down');
+        errorSpy.mockRestore();
     });
 });

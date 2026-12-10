@@ -31,9 +31,12 @@ export const errorMiddleware = (error, req, res, next) => {
         return;
     }
 
-    // Errors carrying a 4xx status (body-parser, Express param decoding) keep it but never echo their message.
+    // Client errors keep their 4xx status but never echo their message: http-errors marks them with
+    // `expose` (body-parser), and Express 5 raises a URIError with status 400 for undecodable params.
+    // Any other error carrying a 4xx status (e.g. from an upstream client) is an internal failure.
     const clientStatus = error.status || error.statusCode;
-    if (clientStatus >= 400 && clientStatus < 500) {
+    const isClientError = error.expose === true || error instanceof URIError;
+    if (isClientError && clientStatus >= 400 && clientStatus < 500) {
         const isBodyError = BODY_PARSER_ERROR_TYPES.has(error.type);
         fetchResponse(res, {
             statusCode: clientStatus,

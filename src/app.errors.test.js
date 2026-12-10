@@ -78,9 +78,9 @@ describe('error responses do not leak internal error messages', () => {
 
     it('keeps the status of other client errors without labelling them as body errors', () => {
         const res = { headersSent: false, status: vi.fn().mockReturnThis(), json: vi.fn() };
-        const notFound = Object.assign(new Error('Failed to decode param \'%E0\''), { status: 400, statusCode: 400, expose: true });
+        const decodeError = Object.assign(new Error('Failed to decode param \'%E0\''), { status: 400, statusCode: 400, expose: true });
 
-        errorMiddleware(notFound, {}, res, vi.fn());
+        errorMiddleware(decodeError, {}, res, vi.fn());
 
         expect(res.status).toHaveBeenCalledWith(400);
         expect(res.json).toHaveBeenCalledWith({ ok: false, message: 'Solicitud inválida.', errorCode: 'INVALID_REQUEST' });
@@ -91,6 +91,17 @@ describe('error responses do not leak internal error messages', () => {
 
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST' });
+    });
+
+    it('treats an internal error that carries a 4xx status as a logged 500, not a client error', () => {
+        const res = { headersSent: false, status: vi.fn().mockReturnThis(), json: vi.fn() };
+        const upstream = Object.assign(new Error(INTERNAL_DETAIL), { status: 404 });
+
+        errorMiddleware(upstream, {}, res, vi.fn());
+
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(res.json).toHaveBeenCalledWith({ ok: false, message: 'Error interno del servicio.', errorCode: 'INTERNAL_ERROR' });
+        expect(JSON.stringify(errorSpy.mock.calls)).toContain('ECONNREFUSED');
     });
 
     it('returns a generic 500 for unexpected errors reaching the error middleware', () => {

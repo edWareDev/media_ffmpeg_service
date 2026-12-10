@@ -33,12 +33,17 @@ export const retryJob = async (jobId) => {
         });
     } catch (error) {
         // Without a queue entry the job would stay queued forever; leave it failed and retryable.
-        await JobRepositoryImpl.updateById(jobId, {
-            status: 'failed',
-            currentStep: 'failed',
-            failedAt: new Date(),
-            error: { message: 'No se pudo encolar el job.', code: ERROR_CODES.PROCESSING_FAILED }
-        });
+        // Scoped to this run so it never overwrites a cancel that landed meanwhile.
+        try {
+            await JobRepositoryImpl.updateActiveById(jobId, {
+                status: 'failed',
+                currentStep: 'failed',
+                failedAt: new Date(),
+                error: { message: 'No se pudo encolar el job.', code: ERROR_CODES.PROCESSING_FAILED }
+            }, runId);
+        } catch (compensationError) {
+            console.error(`No se pudo marcar como fallido el job ${jobId} tras fallar el encolado: ${compensationError.message}`);
+        }
         throw error;
     }
 
